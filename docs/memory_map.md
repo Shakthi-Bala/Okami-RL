@@ -54,5 +54,27 @@ Regen is continuous, so rewards must use only decreases (damage), never increase
 garbage (e.g. hp = -1516326856, max = 32756). Treat `max_hp <= 0` or `hp < 0` as "object invalid /
 loading" and re-resolve the pointer.
 
+## Enemies / bosses
+
+Enemies use the same data module class (vtable `0x142A8BE18`), so HP/posture offsets are identical.
+Their ChrIns vtable is `0x142A27F28` (player's PlayerIns is `0x142A2B338`).
+~68 characters were loaded in the Ashina Outskirts area around Yamauchi.
+
+**Stable path from WorldChrMan to a specific enemy: TODO.** `[WorldChrMan+0x31A0]` points into a
+linked structure (3-qword nodes) that contains some enemy ChrIns pointers, but Yamauchi was not in
+the first entries walked. Enemy memory is reused after the player dies, so a path is required.
+
+### Leader Yamauchi (mini-boss, 2 deathblows), 2026-10-12
+
+| Event | HP (max 1113) | Posture (max 180) |
+|---|---|---|
+| Player hit lands | −80 | −30 |
+| Player hit blocked by Yamauchi | — | −30 |
+| Posture reaches 0 → deathblow | 793 → **1** | 0 |
+| ~4 s later, second life | 1 → **1113** (full) | 0 → **180** (full) |
+
+Phase/life transitions show up as HP jumping from ~1 back to max. Posture uses the same
+countdown convention as the player.
+
 **Mirror copy:** a second structure (e.g. at a different heap address) holds HP at the same layout
 but posture shifted by 4 bytes. Ignore it; use the object above.
