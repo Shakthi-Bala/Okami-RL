@@ -1,0 +1,56 @@
+# Python
+__pycache__/
+*.py[cod]
+*.egg-info/
+.eggs/
+build/
+dist/
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+
+# Virtual environments
+.venv/
+venv/
+env/
+
+# IDE / OS
+.vscode/
+.idea/
+*.swp
+Thumbs.db
+Desktop.ini
+.DS_Store
+
+# Experiment tracking
+wandb/
+runs/
+logs/
+tensorboard/
+outputs/
+
+# Model checkpoints
+checkpoints/
+*.pt
+*.pth
+*.ckpt
+
+# Demonstrations, recordings, captured frames (large; publish separately)
+data/raw/
+data/demos/
+recordings/
+videos/
+*.mp4
+*.avi
+*.npz
+*.hdf5
+*.h5
+
+# Game save backups (personal; never commit)
+*.sl2
+saves/
+
+# Third-party tools and downloaded cheat tables
+tools/
+*.exe
+*.CT
