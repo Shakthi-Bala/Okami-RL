@@ -1,0 +1,10 @@
+# Windows only. Also install the ViGEmBus driver (see docs/input.md) and ffmpeg (for GIFs).
+numpy
+gymnasium>=1.0
+stable-baselines3>=2.3
+torch
+vgamepad
+dxcam
+opencv-python
+pillow
+matplotlib

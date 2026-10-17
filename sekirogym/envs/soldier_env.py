@@ -170,6 +170,8 @@ class SoldierEnv(gym.Env):
             a = self.game.read_player()
             self.pad.move(*stick); time.sleep(0.45); self.pad.move(0.0, 0.0); time.sleep(0.3)
             b = self.game.read_player()
+            if a is None or b is None:  # loading / game closing
+                return False
             v = np.array([b.x - a.x, b.z - a.z])
             if np.linalg.norm(v) > 0.15:
                 ests.append(fn(v) / np.linalg.norm(v))
@@ -180,6 +182,8 @@ class SoldierEnv(gym.Env):
         f = np.mean(ests, axis=0); f /= max(np.linalg.norm(f), 1e-6)
         r = np.array([f[1], -f[0]])
         me = self.game.read_player()
+        if me is None:
+            return False
         d = np.array([tx - me.x, tz - me.z]); d /= max(np.linalg.norm(d), 1e-6)
         stick = np.array([d @ r, d @ f]); stick /= max(np.linalg.norm(stick), 1e-6)
         self.pad.move(float(stick[0]), float(stick[1])); time.sleep(step_s); self.pad.move(0.0, 0.0); time.sleep(0.3)
