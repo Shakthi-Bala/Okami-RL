@@ -4,8 +4,8 @@ Verified values only. See [game_version.md](game_version.md) for the pinned buil
 
 ## Stable pointer path to the player ✅
 
-Verified across a death + respawn (both objects reallocated; chain followed with no rescan).
-`sekiro.exe` loads at `0x140000000`.
+Verified across 3 deaths + respawns (objects reallocated; chain followed with no rescan) and across a
+full game restart (new process, 2026-10-17). `sekiro.exe` loaded at `0x140000000` in both sessions.
 
 ```
 WorldChrMan = [sekiro.exe + 0x3D7A1E0]
