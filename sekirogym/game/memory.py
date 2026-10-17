@@ -19,6 +19,9 @@ PLAYER_INS = 0x88
 MODULE_BAG = 0x1FF8
 DATA_MODULE = 0x18
 PHYS_MODULE = 0x68
+ACTION_MODULE = 0x80
+ACTION_ID = 0xC8  # int32 in the action module. Enemies: current action/animation ID, held for the whole
+                  # move (3000-series = attacks). Player: a fast-cycling event slot, not a stable ID.
 
 DATA_MODULE_VTABLE = 0x142A8BE18
 PLAYER_INS_VTABLE = 0x142A2B338
@@ -27,9 +30,13 @@ ENEMY_INS_VTABLE = 0x142A27F28
 # Offsets inside a ChrIns (player or enemy)
 CHR_HANDLE = 0x08  # uint32, stable per character (e.g. player 0x10050000, Leader Yamauchi 0x1000C01F)
 
-# Lock-on target and character list, relative to WorldChrMan
-LOCK_TARGET = 0xC978        # uint32 handle of the locked-on character, NO_TARGET when not locked on
+# Lock-on: [[MODULE_BASE + LOCK_ON_MAN] + LOCK_TARGET] = uint32 handle of the locked-on character
+LOCK_ON_MAN = 0x3D78058
+LOCK_ON_MAN_VTABLE = 0x142A1D678
+LOCK_TARGET = 0x28
 NO_TARGET = 0xFFFFFFFF
+
+# Character list, relative to WorldChrMan
 CHR_SET = 0x31B0            # pointer to a block holding ChrIns pointers for all loaded characters
 CHR_SET_BYTES = 0x4000      # block size to scan; entries are irregularly spaced (seen up to +0x2060)
 
@@ -40,7 +47,9 @@ POSTURE, POSTURE_MAX = 0x148, 0x14C  # posture counts DOWN from max as damage is
 # Offset inside the physics module
 POSITION = 0x80  # 3 floats: x, y, z
 
+_PROCESS_VM_OPERATION = 0x0008
 _PROCESS_VM_READ = 0x0010
+_PROCESS_VM_WRITE = 0x0020
 _PROCESS_QUERY_INFORMATION = 0x0400
 
 _k32 = ctypes.WinDLL("kernel32", use_last_error=True)
@@ -48,6 +57,8 @@ _k32.OpenProcess.argtypes = [wt.DWORD, wt.BOOL, wt.DWORD]
 _k32.OpenProcess.restype = wt.HANDLE
 _k32.ReadProcessMemory.argtypes = [wt.HANDLE, ctypes.c_void_p, ctypes.c_void_p, ctypes.c_size_t, ctypes.POINTER(ctypes.c_size_t)]
 _k32.ReadProcessMemory.restype = wt.BOOL
+_k32.WriteProcessMemory.argtypes = [wt.HANDLE, ctypes.c_void_p, ctypes.c_void_p, ctypes.c_size_t, ctypes.POINTER(ctypes.c_size_t)]
+_k32.WriteProcessMemory.restype = wt.BOOL
 _k32.CloseHandle.argtypes = [wt.HANDLE]
 _k32.GetExitCodeProcess.argtypes = [wt.HANDLE, ctypes.POINTER(wt.DWORD)]
 _STILL_ACTIVE = 259
@@ -66,11 +77,15 @@ def find_pid(name: str = PROCESS_NAME) -> int | None:
 
 
 class ProcessMemory:
-    """Read-only access to another process's memory."""
+    """Access to another process's memory. Read-only unless writable=True."""
 
-    def __init__(self, pid: int):
+    def __init__(self, pid: int, writable: bool = False):
         self.pid = pid
-        self.handle = _k32.OpenProcess(_PROCESS_VM_READ | _PROCESS_QUERY_INFORMATION, False, pid)
+        self.writable = writable
+        access = _PROCESS_VM_READ | _PROCESS_QUERY_INFORMATION
+        if writable:
+            access |= _PROCESS_VM_WRITE | _PROCESS_VM_OPERATION
+        self.handle = _k32.OpenProcess(access, False, pid)
         if not self.handle:
             raise OSError(ctypes.get_last_error(), f"OpenProcess failed for pid {pid}")
 
@@ -96,6 +111,15 @@ class ProcessMemory:
         b = self.read(addr, 8)
         return struct.unpack("<Q", b)[0] if b else None
 
+    def write(self, addr: int, data: bytes) -> bool:
+        if not self.writable:
+            raise PermissionError("ProcessMemory opened read-only; pass writable=True")
+        if not addr:
+            return False
+        done = ctypes.c_size_t()
+        return bool(_k32.WriteProcessMemory(self.handle, ctypes.c_void_p(addr), data, len(data), ctypes.byref(done))) \
+            and done.value == len(data)
+
 
 @dataclass(frozen=True)
 class CharacterState:
@@ -107,10 +131,16 @@ class CharacterState:
     x: float
     y: float
     z: float
+    action_id: int = -1  # see ACTION_ID; meaningful for enemies
 
     @property
     def dead(self) -> bool:
         return self.hp <= 0
+
+    @property
+    def attacking(self) -> bool:
+        """Enemy is in a 3000-series (attack) action. A 1e8 prefix marks a variant of the same move."""
+        return 3000 <= self.action_id % 100_000_000 < 4000
 
 
 PlayerState = CharacterState
@@ -124,11 +154,11 @@ class SekiroMemory:
     `read_target()` returns None when nothing is locked on.
     """
 
-    def __init__(self, pid: int | None = None):
+    def __init__(self, pid: int | None = None, writable: bool = False):
         pid = pid or find_pid()
         if pid is None:
             raise RuntimeError(f"{PROCESS_NAME} is not running")
-        self.mem = ProcessMemory(pid)
+        self.mem = ProcessMemory(pid, writable=writable)
         self._chr_cache: dict[int, int] = {}  # handle -> ChrIns address
 
     def close(self) -> None:
@@ -167,7 +197,10 @@ class SekiroMemory:
         posture, posture_max = struct.unpack_from("<ii", stats, POSTURE - HP)
         if hp_max <= 0 or posture_max <= 0 or not (0 <= hp <= hp_max):
             return None
-        return CharacterState(header[1], hp, hp_max, posture, posture_max, *struct.unpack("<fff", pos))
+        action = m.u64(bag + ACTION_MODULE)
+        raw = m.read(action + ACTION_ID, 4) if action else None
+        action_id = struct.unpack("<i", raw)[0] if raw else -1
+        return CharacterState(header[1], hp, hp_max, posture, posture_max, *struct.unpack("<fff", pos), action_id)
 
     def read_player(self) -> CharacterState | None:
         world = self._world()
@@ -175,8 +208,10 @@ class SekiroMemory:
 
     def target_handle(self) -> int | None:
         """Handle of the locked-on character, or None when not locked on."""
-        world = self._world()
-        b = self.mem.read(world + LOCK_TARGET, 4) if world else None
+        lock = self.mem.u64(MODULE_BASE + LOCK_ON_MAN)
+        if not lock or self.mem.u64(lock) != LOCK_ON_MAN_VTABLE:
+            return None
+        b = self.mem.read(lock + LOCK_TARGET, 4)
         h = struct.unpack("<I", b)[0] if b else NO_TARGET
         return None if h == NO_TARGET else h
 
@@ -209,3 +244,11 @@ class SekiroMemory:
 
     def in_game(self) -> bool:
         return self.read_player() is not None
+
+    def set_player_position(self, x: float, y: float, z: float) -> bool:
+        """Teleport the player (requires writable=True). Use a position the player has stood on before."""
+        world = self._world()
+        player = self.mem.u64(world + PLAYER_INS) if world else None
+        bag = self.mem.u64(player + MODULE_BAG) if player else None
+        phys = self.mem.u64(bag + PHYS_MODULE) if bag else None
+        return self.mem.write(phys + POSITION, struct.pack("<fff", x, y, z)) if phys else False

@@ -54,4 +54,9 @@ episode starts.
 | crouch | L3 | |
 | prosthetic / grapple | RT / LT | analog triggers |
 
-Only `jump` has been verified in game so far.
+Verified in game (2026-10-17): `jump`, `dodge`, `guard`, `crouch` (all registered in the input-request
+field 12–19 ms after the press, i.e. ~1 frame), `lock_on`, `attack` (soldier bot: 11 kills in 5 min).
+Right stick (`Gamepad.look`) rotates the camera; used to find lock-on targets.
+
+**True input latency ≈ 1 frame (12–19 ms)**, measured from the virtual press to the game's input-request
+bitmask (`[ModuleBag + 0x80] + 0x10`). The 215 ms jump number above is press → lift-off.

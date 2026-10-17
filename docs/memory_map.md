@@ -63,20 +63,55 @@ Their ChrIns vtable is `0x142A27F28` (player's PlayerIns is `0x142A2B338`).
 ### Lock-on target ✅ (2026-10-17)
 
 ```
-handle    = (uint32)[WorldChrMan + 0xC978]   # 0xFFFFFFFF when not locked on
-ChrSet    = [WorldChrMan + 0x31B0]           # block holding ChrIns pointers for all loaded characters
+LockOnMan = [sekiro.exe + 0x3D78058]          # vtable 0x142A1D678; object moves on death/reload
+handle    = (uint32)[LockOnMan + 0x28]        # 0xFFFFFFFF when not locked on
+ChrSet    = [WorldChrMan + 0x31B0]            # block holding ChrIns pointers for all loaded characters
 ChrIns    = the pointer in ChrSet[0:0x4000] whose ChrIns+0x08 == handle (entries irregularly spaced)
 ```
 
 - **Character handle** = uint32 at `ChrIns + 0x08`. Stable per character across area reloads.
   Format `0x1000GGII`-ish: middle digits are a group (`0x8xxx` area enemies, `0xCxxx` incl. Yamauchi,
   `0x50000` player). Player `0x10050000`, Leader Yamauchi `0x1000C01F`.
-- `+0xC978` followed lock-on/release on Yamauchi through 7+ cycles, before and after an idol rest.
-  Not yet tested on a second enemy (soldiers had been killed).
-- `WorldChrMan + 0xAEA8` / `+0xAF38` also hold Yamauchi's handle while he is loaded (likely an
-  active-enemy list), independent of lock-on.
+- ⚠️ An earlier version read the handle at `WorldChrMan + 0xC978`. That worked for one session only:
+  after a death, WorldChrMan was reallocated (new address, different layout) and `+0xC978` held
+  garbage. The static `LockOnMan` pointer survived two death/reload cycles. Verified on Yamauchi and
+  on 6 different soldiers (`0x1000C018`/`19`/`1A`/`1B`/`1C`/`17`).
+- `WorldChrMan + 0xAEA8` / `+0xAF38` held Yamauchi's handle while he was loaded (active-enemy list?).
 - Cold handle lookup ~1.6 ms (cached afterwards); player + target read ~73 µs per step.
 - Verified end to end: while locked on, a landed hit read 873 → 793 HP, 165 → 135 posture.
+
+### Enemy action ID ✅ (2026-10-17) — "which attack is coming"
+
+```
+ActionModule = [ModuleBag + 0x80]
+action_id    = (int32)[ActionModule + 0xC8]
+```
+
+From a 5-minute autonomous bot run vs. the soldier group (3,584 frames at 20 Hz, 50 hits taken):
+
+- **3000-series values are attacks** (FromSoft TAE convention `a000_003000`...). A `1e8` prefix
+  (e.g. `100003000`, `100003076`) appears to mark a variant of the same move.
+- **46 / 50 hits** on the player had an enemy within 4.5 units in a 3000-series action.
+- Attack ID start → hit landing: **median 729 ms** (range 100–1509 ms). Enough warning to learn deflects.
+- Values hold for the whole move: `3000` ≈ 0.50 s, `3012` ≈ 0.89 s. Non-attack values seen: `405001-405010`
+  (movement, ~1.2–1.5 s), `8010`/`8400`/`8501`/`8700` (guard/hit reactions), `40000` (idle, ~5 s), `710`.
+- For the **player**, the same field is a fast-cycling animation-event slot (`299200` idle, flickers to
+  `790010`, `201011`, `216000`… for ~10 ms). Not a usable "current animation" for the player.
+
+Same module, other player fields found while searching:
+- `ActionModule + 0x10` (uint32): **input-request bitmask**, set 12–19 ms after a virtual button press
+  (jump `0x10`, dodge `0x10000020`, guard `0x4`, crouch `0x8000`). True input latency ≈ 1 frame.
+- `ActionModule + 0x50/0x70/0x90/0xB0`: four begin/end/capacity vectors (allocator at the preceding
+  qword) holding animation requests. Usually empty; slot 0 keeps the last request (e.g. jump phases
+  `201001 → 201011 → 201050 → 201040`, crouch `216000`/`216100`).
+
+TODO: a stable "current animation" for the player (not needed for the agent, which knows its own actions).
+
+### Writing memory (teleport) ✅
+
+`PhysModule + 0x80` (x, y, z) is writable: the player moves instantly and stays. Right after a respawn
+the first 1–2 writes may not stick (position reads back as the idol); retry until it does.
+Soldier zone stand point used by the bot: `(-197.6, -46.0, 275.5)`.
 
 ### Leader Yamauchi (mini-boss, 2 deathblows), 2026-10-12
 

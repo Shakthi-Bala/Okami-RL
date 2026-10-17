@@ -92,6 +92,12 @@ class Gamepad:
             self._pad.left_joystick_float(x_value_float=max(-1.0, min(1.0, x)), y_value_float=max(-1.0, min(1.0, y)))
             self._pad.update()
 
+    def look(self, x: float, y: float) -> None:
+        """Right stick (camera) in [-1, 1]. (0, 0) stops."""
+        with self._lock:
+            self._pad.right_joystick_float(x_value_float=max(-1.0, min(1.0, x)), y_value_float=max(-1.0, min(1.0, y)))
+            self._pad.update()
+
     def release_all(self) -> None:
         with self._lock:
             for name in list(self._timers):
