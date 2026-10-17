@@ -54,3 +54,6 @@ saves/
 tools/
 *.exe
 *.CT
+
+# Local secrets
+.env
