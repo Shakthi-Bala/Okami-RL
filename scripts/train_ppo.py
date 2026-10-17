@@ -60,7 +60,7 @@ class Tracker:
         n = len(self.rows)
         if info["result"] == "win":
             self.wins += 1
-            if self.wins == 1 or self.wins % 25 == 0:
+            if self.wins <= 10 or self.wins % 25 == 0:
                 threading.Thread(target=self._post_win, args=(self.wins, info), daemon=True).start()
         if n % 10 == 0:
             wr = sum(r == "win" for r in self.recent) / len(self.recent)
@@ -129,15 +129,20 @@ def main() -> None:
     ap.add_argument("--target", default="soldiers")
     ap.add_argument("--hours", type=float, default=8.0)
     ap.add_argument("--run", default="ppo_soldiers_v1")
+    ap.add_argument("--max-seconds", type=float, default=40.0, help="episode time limit")
+    ap.add_argument("--init-from", default=None, help="warm-start from another run's latest.zip")
     args = ap.parse_args()
     run_dir = ROOT / "runs" / args.run
     (run_dir / "checkpoints").mkdir(parents=True, exist_ok=True)
 
     recorder = RollingRecorder(seconds=8.0, fps=15, width=480)
     tracker = Tracker(run_dir, recorder, args.target)
-    env = SoldierEnv(target=args.target, on_episode_end=tracker.on_episode_end)
+    env = SoldierEnv(target=args.target, max_seconds=args.max_seconds, on_episode_end=tracker.on_episode_end)
     latest = run_dir / "latest.zip"
-    if latest.exists():
+    if not latest.exists() and args.init_from:
+        model = PPO.load(ROOT / "runs" / args.init_from / "latest.zip", env=env, device="cpu")
+        print(f"[train] warm-started from run {args.init_from} ({model.num_timesteps} steps)", flush=True)
+    elif latest.exists():
         model = PPO.load(latest, env=env, device="cpu")
         print(f"[train] resumed from {latest} at {model.num_timesteps} steps", flush=True)
     else:
@@ -145,7 +150,7 @@ def main() -> None:
                     ent_coef=0.01, learning_rate=3e-4, policy_kwargs=dict(net_arch=[128, 128]), device="cpu",
                     verbose=0)
     safe_notify(f"🚀 **Training started**: PPO vs `{args.target}`, run `{args.run}`, up to {args.hours:g} h. "
-                f"Win GIFs: first win and every 25th. Progress chart every 30 min.")
+                f"Win GIFs: first 10 wins and every 25th. Progress chart every 30 min.")
     hooks = Hooks(env, tracker, run_dir, time.time() + args.hours * 3600)
     try:
         model.learn(total_timesteps=10_000_000, callback=hooks, reset_num_timesteps=not latest.exists())
