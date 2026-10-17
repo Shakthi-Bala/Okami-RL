@@ -1,0 +1,347 @@
+"""Gymnasium environment: duel one locked-on enemy in front of Leader Yamauchi (Ashina Outskirts).
+
+One episode = one duel against a locked-on soldier, started next to it at full HP/posture on both
+sides. Resets use memory writes (HP/posture restore + teleport), so no deaths or loading screens.
+
+    win   : target posture broken (0) or target HP drops by WIN_HP_FRACTION
+    loss  : player HP falls to LOSS_HP_FRACTION of max (episode ends before a real death)
+    trunc : time limit, lost target, or player leaves the zone
+"""
+from __future__ import annotations
+
+import ctypes
+import random
+import time
+from dataclasses import dataclass
+
+import gymnasium as gym
+import numpy as np
+
+from sekirogym.game import CharacterState, SekiroMemory
+from sekirogym.input import Gamepad
+
+ACTIONS = ("idle", "attack", "deflect", "guard", "dodge", "forward", "back", "left", "right", "jump")
+STICK = {"forward": (0.0, 1.0), "back": (0.0, -1.0), "left": (-1.0, 0.0), "right": (1.0, 0.0)}
+
+# Enemy action IDs seen in soldier fights (docs/memory_map.md). Others map to "other" / "other attack".
+ACTION_VOCAB = (3000, 3001, 3010, 3012, 3100, 8010, 8300, 8400, 8500, 8501, 8700, 8701,
+                405001, 405002, 405003, 405010, 40000, 710, 12000, 12100, 14500, 0, -1)
+
+ANCHOR = (-197.6, -46.0, 275.5)   # ground the human stood on; the player is placed on this side of the target
+Y_FLOOR = -53.0
+# opponent presets: allowed max HP, zone centre (x, y, z), leash radius
+TARGETS = {
+    "soldier": {"hp_max": (195,), "zone": ANCHOR, "leash": 25.0},
+    "heavy": {"hp_max": (313,), "zone": ANCHOR, "leash": 25.0},
+    "soldiers": {"hp_max": (195, 313), "zone": ANCHOR, "leash": 25.0},
+    # start: a position the human stood on and locked onto Yamauchi from (computed offsets can land off his platform)
+    "yamauchi": {"hp_max": (1113,), "zone": (-198.9, -40.0, 243.2), "leash": 40.0, "start": (-199.16, -42.19, 252.89),
+                 "home": (-198.9, -40.0, 243.2)},
+}
+
+
+def _dist(a, b) -> float:
+    return ((a.x - b.x) ** 2 + (a.z - b.z) ** 2) ** 0.5
+
+
+@dataclass
+class _Track:
+    """Remembers when a character's action ID last changed."""
+    action_id: int = -2
+    since: float = 0.0
+
+    def update(self, action_id: int, now: float) -> float:
+        if action_id != self.action_id:
+            self.action_id, self.since = action_id, now
+        return now - self.since
+
+
+class SoldierEnv(gym.Env):
+    metadata = {"render_modes": []}
+
+    def __init__(self, target: str = "soldiers", hz: float = 10.0, max_seconds: float = 40.0,
+                 win_hp_fraction: float = 0.6, loss_hp_fraction: float = 0.3, on_episode_end=None,
+                 seed: int | None = None):
+        super().__init__()
+        cfg = TARGETS[target]
+        self.target_name = target
+        self.allowed_hp_max, self.zone, self.leash = cfg["hp_max"], _P(*cfg["zone"]), cfg["leash"]
+        self.start, self.home = cfg.get("start"), cfg.get("home")
+        self.dt = 1.0 / hz
+        self.max_steps = int(max_seconds * hz)
+        self.win_hp_fraction = win_hp_fraction
+        self.loss_hp_fraction = loss_hp_fraction
+        self.on_episode_end = on_episode_end
+        self.rng = random.Random(seed)
+
+        self.game = SekiroMemory(writable=True)
+        self.pad = Gamepad()
+        self._user32 = ctypes.WinDLL("user32")
+
+        n_vocab = len(ACTION_VOCAB) + 2
+        self.obs_dim = 4 + 3 + 2 + n_vocab + 3 + len(ACTIONS) + 1
+        self.observation_space = gym.spaces.Box(-1.0, 1.0, (self.obs_dim,), np.float32)
+        self.action_space = gym.spaces.Discrete(len(ACTIONS))
+
+        self.target_handle: int | None = None
+        self.target_ins: int | None = None
+        self.episode = 0
+        self._chr_cache: list[int] = []
+        self._chr_scan_t = -1e9
+
+    # ------------------------------------------------------------------ helpers
+    def _focus(self) -> None:
+        hwnd = self._user32.FindWindowW(None, "Sekiro")
+        if hwnd and self._user32.GetForegroundWindow() != hwnd:
+            self._user32.ShowWindow(hwnd, 9)
+            self._user32.SetForegroundWindow(hwnd)
+            time.sleep(0.5)
+
+    def _wait_in_game(self, timeout: float = 120.0) -> CharacterState:
+        t0 = time.time()
+        while time.time() - t0 < timeout:
+            if not self.game.mem.is_alive():
+                raise RuntimeError("sekiro.exe exited")
+            me = self.game.read_player()
+            if me is not None and not me.dead:
+                return me
+            time.sleep(0.25)
+        raise RuntimeError("player not in game")
+
+    def _soldiers(self) -> list[tuple[int, CharacterState]]:
+        out = []
+        for c in self.game.enemies():
+            s = self.game._read_chr(c)
+            if s and s.hp > 0 and s.hp_max in self.allowed_hp_max and _dist(s, self.zone) < self.leash:
+                out.append((c, s))
+        return out
+
+    def _nearby_others(self, me: CharacterState) -> list[CharacterState]:
+        now = time.perf_counter()
+        if now - self._chr_scan_t > 1.0:
+            self._chr_cache = [c for c in self.game.enemies() if c != self.target_ins]
+            self._chr_scan_t = now
+        out = []
+        for c in self._chr_cache:
+            s = self.game._read_chr(c)
+            if s and s.hp > 0 and _dist(s, me) < 8.0:
+                out.append(s)
+        return out
+
+    def _teleport_near(self, s: CharacterState) -> bool:
+        if self.start is not None:
+            x, y, z = self.start
+        else:
+            dx, dz = ANCHOR[0] - s.x, ANCHOR[2] - s.z
+            n = max((dx * dx + dz * dz) ** 0.5, 1e-6)
+            x, y, z = s.x + 2.5 * dx / n, s.y + 0.3, s.z + 2.5 * dz / n
+        for _ in range(6):  # right after a respawn the first writes may not stick
+            self.game.set_player_position(x, y, z)
+            time.sleep(0.25)
+            me = self.game.read_player()
+            if me and abs(me.x - x) < 1.5 and abs(me.z - z) < 1.5:
+                return True
+        return False
+
+    def _lock_on(self) -> int | None:
+        for attempt in range(12):
+            self.pad.press("lock_on"); time.sleep(0.12); self.pad.release("lock_on"); time.sleep(0.35)
+            h = self.game.target_handle()
+            if h is not None:
+                return h
+            self.pad.look(1.0, 0.0); time.sleep(0.2); self.pad.look(0.0, 0.0); time.sleep(0.1)
+        return None
+
+    def _check_target(self, handle: int | None):
+        """(state, ChrIns) if the locked character is a valid opponent for this env, else (None, None)."""
+        ins = self.game.find_chr(handle) if handle is not None else None
+        t = self.game._read_chr(ins) if ins else None
+        if t is None or t.hp_max not in self.allowed_hp_max or t.dead:
+            return None, None
+        return t, ins
+
+    def _force_respawn(self) -> None:
+        """All soldiers dead: kill the player so the area (and soldiers) reload at the idol."""
+        self.pad.release_all()
+        self.game.set_hp_posture(self.game.player_ins(), hp=0)
+        time.sleep(3.0)
+        t0 = time.time()
+        while self.game.read_player() is not None and time.time() - t0 < 20:  # wait for the loading screen
+            time.sleep(0.25)
+        self._wait_in_game()
+        time.sleep(1.5)
+
+    # ------------------------------------------------------------------ gym API
+    def reset(self, *, seed=None, options=None):
+        super().reset(seed=seed)
+        self.pad.release_all()
+        self._focus()
+        reasons = []
+        for attempt in range(8):
+            me = self._wait_in_game()
+            cands = self._soldiers()
+            if not cands:
+                reasons.append("no candidates -> respawn")
+                self._force_respawn()
+                continue
+            ins, s = self.rng.choice(cands)
+            if self.home is not None:  # bosses: put them back at their spawn so lock-on and spacing are repeatable
+                self.game.set_position(ins, *self.home)
+                if self.game.target_handle() is not None:
+                    self.pad.tap("lock_on"); time.sleep(0.2)
+            self.game.set_hp_posture(ins, s.hp_max, s.posture_max)
+            self.game.set_hp_posture(self.game.player_ins(), me.hp_max, me.posture_max)
+            if not self._teleport_near(s):
+                reasons.append("teleport did not stick")
+                continue
+            time.sleep(0.3)
+            handle = self._lock_on()
+            t, ins2 = self._check_target(handle)
+            for flick in (1.0, 1.0, 1.0, -1.0, -1.0, -1.0, -1.0):  # wrong enemy: flick the right stick to switch
+                if t is not None or handle is None:
+                    break
+                self.pad.look(flick, 0.0); time.sleep(0.12); self.pad.look(0.0, 0.0); time.sleep(0.35)
+                handle = self.game.target_handle()
+                t, ins2 = self._check_target(handle)
+            if t is None:
+                reasons.append(f"lock-on got {handle and hex(handle)}")
+                if handle is not None:
+                    self.pad.tap("lock_on"); time.sleep(0.3)  # still the wrong enemy: drop the lock
+                continue
+            self.game.set_hp_posture(ins2, t.hp_max, t.posture_max)
+            self.target_handle, self.target_ins = handle, ins2
+            break
+        else:
+            raise RuntimeError(f"reset failed: could not start a duel ({'; '.join(reasons)})")
+
+        self.episode += 1
+        self.steps = 0
+        self.last_action = 0
+        self.t_track, self.o_track = _Track(), _Track()
+        self.ep_return = 0.0
+        self.ep_start = time.time()
+        time.sleep(0.2)
+        self.prev = self._read()
+        self.t_next = time.perf_counter() + self.dt
+        return self._obs(self.prev), {"target": self.target_handle}
+
+    def _read(self):
+        me = self.game.read_player()
+        tg = self.game._read_chr(self.target_ins) if self.target_ins else None
+        if tg is not None and tg.handle != self.target_handle:
+            tg = None
+        locked = self.game.target_handle() == self.target_handle
+        others = self._nearby_others(me) if me else []
+        return me, tg, locked, others
+
+    def _apply(self, a: int) -> None:
+        name = ACTIONS[a]
+        pad = self.pad
+        if name != "guard":
+            pad.release("guard")
+        if name in STICK:
+            pad.move(*STICK[name])
+        else:
+            pad.move(0.0, 0.0)
+        if name == "attack":
+            pad.tap("attack")
+        elif name == "deflect":
+            pad.tap("guard", 0.06)
+        elif name == "guard":
+            pad.press("guard")
+        elif name == "dodge":
+            pad.tap("dodge")
+        elif name == "jump":
+            pad.tap("jump")
+
+    def step(self, action):
+        a = int(action)
+        self._apply(a)
+        self.last_action = a
+        while (rem := self.t_next - time.perf_counter()) > 0:  # fixed-rate loop
+            time.sleep(min(rem, 0.002))
+        late = time.perf_counter() - self.t_next
+        self.t_next = (time.perf_counter() if late > self.dt else self.t_next) + self.dt
+        self.steps += 1
+
+        cur = self._read()
+        me, tg, locked, _ = cur
+        pme, ptg = self.prev[0], self.prev[1]
+        info = {"target": self.target_handle, "late_s": late}
+
+        if me is None or me.dead:
+            reward, term, trunc, info["result"] = -5.0, True, False, "died"
+        elif tg is None:
+            reward, term, trunc, info["result"] = 0.0, False, True, "lost_target"
+        else:
+            if not locked and self.steps % 10 == 0:
+                self.pad.tap("lock_on")  # re-acquire lock (env housekeeping, not an action)
+            dealt_post = max(0, ptg.posture - tg.posture) / tg.posture_max
+            dealt_hp = max(0, ptg.hp - tg.hp) / tg.hp_max
+            took_hp = max(0, pme.hp - me.hp) / me.hp_max
+            took_post = max(0, pme.posture - me.posture) / me.posture_max
+            reward = 2.0 * dealt_post + 2.0 * dealt_hp - 2.0 * took_hp - 0.5 * took_post - 0.002
+            info.update(dealt_post=dealt_post, dealt_hp=dealt_hp, took_hp=took_hp, took_post=took_post)
+            term = trunc = False
+            if tg.posture <= 0 or tg.hp <= 0 or tg.hp <= tg.hp_max * (1 - self.win_hp_fraction):
+                reward += 5.0; term = True; info["result"] = "win"
+            elif me.hp <= me.hp_max * self.loss_hp_fraction:
+                reward -= 5.0; term = True; info["result"] = "loss"
+            elif self.steps >= self.max_steps:
+                trunc = True; info["result"] = "timeout"
+            elif me.y < Y_FLOOR or _dist(me, self.zone) > self.leash:
+                trunc = True; info["result"] = "left_zone"
+
+        self.ep_return += reward
+        if term or trunc:
+            self.pad.release_all()
+            self.pad.press("guard")  # stay safe while the learner updates / resets
+            info.update(episode=self.episode, ep_return=self.ep_return, ep_steps=self.steps,
+                        ep_seconds=time.time() - self.ep_start)
+            if self.on_episode_end:
+                self.on_episode_end(info)
+        if me is not None:
+            self.prev = cur
+        return self._obs(cur), float(reward), term, trunc, info
+
+    def _obs(self, cur) -> np.ndarray:
+        me, tg, locked, others = cur
+        now = time.perf_counter()
+        v = []
+        if me and tg:
+            v += [me.hp / me.hp_max, me.posture / me.posture_max, tg.hp / tg.hp_max, tg.posture / tg.posture_max]
+            v += [min(_dist(me, tg), 10.0) / 10.0, float(np.clip((tg.y - me.y) / 5.0, -1, 1)), float(tg.attacking)]
+            v += [min(self.t_track.update(tg.action_id, now), 2.0) / 2.0, 0.0]
+            onehot = [0.0] * (len(ACTION_VOCAB) + 2)
+            aid = tg.action_id % 100_000_000 if tg.action_id >= 0 else tg.action_id
+            if aid in ACTION_VOCAB:
+                onehot[ACTION_VOCAB.index(aid)] = 1.0
+            else:
+                onehot[-1 if tg.attacking else -2] = 1.0
+            v += onehot
+        else:
+            v += [0.0] * (9 + len(ACTION_VOCAB) + 2)
+        if me and others:
+            o = min(others, key=lambda s: _dist(s, me))
+            v += [min(_dist(o, me), 8.0) / 8.0, float(o.attacking), min(self.o_track.update(o.action_id, now), 2.0) / 2.0]
+        else:
+            v += [1.0, 0.0, 1.0]
+        last = [0.0] * len(ACTIONS)
+        last[self.last_action] = 1.0
+        v += last + [float(locked)]
+        return np.asarray(v, dtype=np.float32)
+
+    def pause(self) -> None:
+        """Hold guard while the learner is busy (game keeps running)."""
+        self.pad.release_all()
+        self.pad.press("guard")
+
+    def close(self) -> None:
+        self.pad.release_all()
+        self.pad.close()
+        self.game.close()
+
+
+class _P:
+    def __init__(self, x, y, z):
+        self.x, self.y, self.z = x, y, z

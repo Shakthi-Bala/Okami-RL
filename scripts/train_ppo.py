@@ -1,0 +1,167 @@
+"""Train PPO in SoldierEnv for hours, with checkpoints, win GIFs, and Discord progress reports.
+
+    python -u scripts/train_ppo.py --target soldiers --hours 8 --run ppo_soldiers_v1
+Stop gracefully by creating runs/<run>/STOP. Resumes from runs/<run>/latest.zip if present.
+"""
+import argparse
+import csv
+import statistics
+import sys
+import threading
+import time
+import traceback
+from collections import deque
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT))
+
+import matplotlib  # noqa: E402
+matplotlib.use("Agg")
+import matplotlib.pyplot as plt  # noqa: E402
+from stable_baselines3 import PPO  # noqa: E402
+from stable_baselines3.common.callbacks import BaseCallback  # noqa: E402
+
+from sekirogym.capture import RollingRecorder  # noqa: E402
+from sekirogym.envs import SoldierEnv  # noqa: E402
+from sekirogym.utils import notify  # noqa: E402
+
+
+def safe_notify(*a, **k):
+    try:
+        notify(*a, **k)
+    except Exception as e:  # never let Discord break training
+        print(f"[discord] failed: {e}", flush=True)
+
+
+class Tracker:
+    """Episode log, win GIFs, periodic Discord summaries."""
+
+    def __init__(self, run_dir: Path, recorder: RollingRecorder, target: str):
+        self.dir, self.rec, self.target = run_dir, recorder, target
+        self.csv_path = run_dir / "episodes.csv"
+        new = not self.csv_path.exists()
+        self.f = open(self.csv_path, "a", newline="")
+        self.w = csv.writer(self.f)
+        if new:
+            self.w.writerow(["time", "episode", "result", "return", "steps", "seconds", "target", "timesteps"])
+        self.rows = list(csv.reader(open(self.csv_path)))[1:] if not new else []
+        self.recent = deque((r[2] for r in self.rows[-50:]), maxlen=50)
+        self.wins = sum(r[2] == "win" for r in self.rows)
+        self.timesteps = 0
+        self.start = time.time()
+        self.last_summary = time.time()
+
+    def on_episode_end(self, info: dict) -> None:
+        row = [f"{time.time():.0f}", info["episode"], info["result"], f"{info['ep_return']:.3f}", info["ep_steps"],
+               f"{info['ep_seconds']:.1f}", hex(info["target"] or 0), self.timesteps]
+        self.w.writerow(row); self.f.flush(); self.rows.append([str(x) for x in row])
+        self.recent.append(info["result"])
+        n = len(self.rows)
+        if info["result"] == "win":
+            self.wins += 1
+            if self.wins == 1 or self.wins % 25 == 0:
+                threading.Thread(target=self._post_win, args=(self.wins, info), daemon=True).start()
+        if n % 10 == 0:
+            wr = sum(r == "win" for r in self.recent) / len(self.recent)
+            rets = [float(r[3]) for r in self.rows[-50:]]
+            print(f"[summary] ep {n} | steps {self.timesteps} | win rate (last {len(self.recent)}) {wr:.0%} | "
+                  f"mean return {statistics.mean(rets):+.2f} | wins total {self.wins}", flush=True)
+        if time.time() - self.last_summary > 1800:
+            self.last_summary = time.time()
+            threading.Thread(target=self._post_summary, daemon=True).start()
+
+    def _post_win(self, k: int, info: dict) -> None:
+        gif = self.rec.save_gif(self.dir / "wins" / f"win_{k:05d}.gif",
+                                caption=f"PPO agent - win #{k} - episode {info['episode']} - {info['ep_seconds']:.0f}s duel")
+        if gif:
+            safe_notify(f"🏆 **Win #{k}** vs {self.target} (episode {len(self.rows)}, {self.timesteps:,} steps, "
+                        f"duel {info['ep_seconds']:.0f}s, return {info['ep_return']:+.2f})", files=[gif])
+
+    def chart(self) -> Path:
+        res = [r[2] for r in self.rows]; rets = [float(r[3]) for r in self.rows]
+        k = 25
+        wr = [sum(x == "win" for x in res[max(0, i - k + 1):i + 1]) / len(res[max(0, i - k + 1):i + 1]) for i in range(len(res))]
+        mr = [statistics.mean(rets[max(0, i - k + 1):i + 1]) for i in range(len(rets))]
+        SURF, INK, MUTED, GRID = "#1a1a19", "#f0efec", "#898781", "#2c2c2a"
+        plt.rcParams.update({"text.color": INK, "xtick.color": MUTED, "ytick.color": MUTED, "font.size": 10})
+        fig, ax = plt.subplots(2, 1, figsize=(9, 5.5), sharex=True, facecolor=SURF)
+        for a, y, c, t in ((ax[0], [100 * v for v in wr], "#3987e5", "Win rate (%, rolling 25 episodes)"),
+                           (ax[1], mr, "#199e70", "Episode return (rolling mean, 25)")):
+            a.set_facecolor(SURF); a.plot(y, color=c, lw=2); a.set_title(t, loc="left", color=INK)
+            a.grid(axis="y", color=GRID); [s.set_visible(False) for s in a.spines.values()]; a.tick_params(length=0)
+        ax[1].set_xlabel("episode", color=MUTED)
+        out = self.dir / "progress.png"; fig.savefig(out, dpi=110, facecolor=SURF, bbox_inches="tight"); plt.close(fig)
+        return out
+
+    def _post_summary(self) -> None:
+        if not self.rows:
+            return
+        wr = sum(r == "win" for r in self.recent) / max(1, len(self.recent))
+        hrs = (time.time() - self.start) / 3600
+        safe_notify(f"📈 **Training update** ({hrs:.1f} h this session): {len(self.rows)} episodes, {self.timesteps:,} steps, "
+                    f"win rate last {len(self.recent)}: **{wr:.0%}**, total wins {self.wins}", files=[self.chart()])
+
+
+class Hooks(BaseCallback):
+    def __init__(self, env: SoldierEnv, tracker: Tracker, run_dir: Path, deadline: float):
+        super().__init__()
+        self.env, self.tracker, self.dir, self.deadline = env, tracker, run_dir, deadline
+        self.last_ckpt = 0
+
+    def _on_step(self) -> bool:
+        self.tracker.timesteps = self.num_timesteps
+        if self.num_timesteps - self.last_ckpt >= 5000:
+            self.last_ckpt = self.num_timesteps
+            self.model.save(self.dir / "latest.zip")
+            self.model.save(self.dir / "checkpoints" / f"step_{self.num_timesteps}.zip")
+        if (self.dir / "STOP").exists() or time.time() > self.deadline:
+            print("[train] stop requested / time limit reached", flush=True)
+            return False
+        return True
+
+    def _on_rollout_end(self) -> None:
+        self.env.pause()  # hold guard while PPO updates
+
+
+def main() -> None:
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--target", default="soldiers")
+    ap.add_argument("--hours", type=float, default=8.0)
+    ap.add_argument("--run", default="ppo_soldiers_v1")
+    args = ap.parse_args()
+    run_dir = ROOT / "runs" / args.run
+    (run_dir / "checkpoints").mkdir(parents=True, exist_ok=True)
+
+    recorder = RollingRecorder(seconds=8.0, fps=15, width=480)
+    tracker = Tracker(run_dir, recorder, args.target)
+    env = SoldierEnv(target=args.target, on_episode_end=tracker.on_episode_end)
+    latest = run_dir / "latest.zip"
+    if latest.exists():
+        model = PPO.load(latest, env=env, device="cpu")
+        print(f"[train] resumed from {latest} at {model.num_timesteps} steps", flush=True)
+    else:
+        model = PPO("MlpPolicy", env, n_steps=1024, batch_size=128, n_epochs=10, gamma=0.98, gae_lambda=0.95,
+                    ent_coef=0.01, learning_rate=3e-4, policy_kwargs=dict(net_arch=[128, 128]), device="cpu",
+                    verbose=0)
+    safe_notify(f"🚀 **Training started**: PPO vs `{args.target}`, run `{args.run}`, up to {args.hours:g} h. "
+                f"Win GIFs: first win and every 25th. Progress chart every 30 min.")
+    hooks = Hooks(env, tracker, run_dir, time.time() + args.hours * 3600)
+    try:
+        model.learn(total_timesteps=10_000_000, callback=hooks, reset_num_timesteps=not latest.exists())
+        status = "finished"
+    except Exception as e:
+        status = f"crashed: {type(e).__name__}: {e}"
+        traceback.print_exc()
+    finally:
+        model.save(latest)
+        env.close()
+        recorder.close()
+    print(f"[train] {status}", flush=True)
+    safe_notify(f"⏹️ **Training {status}** after {model.num_timesteps:,} steps, {len(tracker.rows)} episodes, "
+                f"{tracker.wins} wins. Model saved to `runs/{args.run}/latest.zip`.",
+                files=[tracker.chart()] if tracker.rows else None)
+
+
+if __name__ == "__main__":
+    main()

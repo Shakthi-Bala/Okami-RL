@@ -245,10 +245,46 @@ class SekiroMemory:
     def in_game(self) -> bool:
         return self.read_player() is not None
 
+    def player_ins(self) -> int | None:
+        world = self._world()
+        return self.mem.u64(world + PLAYER_INS) if world else None
+
+    def _module(self, chr_ins: int | None, offset: int) -> int | None:
+        bag = self.mem.u64(chr_ins + MODULE_BAG) if chr_ins else None
+        return self.mem.u64(bag + offset) if bag else None
+
+    def enemies(self) -> list[int]:
+        """ChrIns addresses of all loaded enemy characters."""
+        world = self._world()
+        arr = self.mem.u64(world + CHR_SET) if world else None
+        block = self.mem.read(arr, CHR_SET_BYTES) if arr else None
+        if not block:
+            return []
+        out = []
+        for q in {q for (q,) in struct.iter_unpack("<Q", block) if 0x10000 < q < 0x7FFFFFFFFFFF}:
+            header = self._chr_header(q)
+            if header and header[0] == ENEMY_INS_VTABLE:
+                self._chr_cache[header[1]] = q
+                out.append(q)
+        return out
+
+    def set_hp_posture(self, chr_ins: int | None, hp: int | None = None, posture: int | None = None) -> bool:
+        """Overwrite a character's HP and/or remaining posture (requires writable=True)."""
+        data = self._module(chr_ins, DATA_MODULE)
+        if not data or self.mem.u64(data) != DATA_MODULE_VTABLE:
+            return False
+        ok = True
+        if hp is not None:
+            ok &= self.mem.write(data + HP, struct.pack("<i", hp))
+        if posture is not None:
+            ok &= self.mem.write(data + POSTURE, struct.pack("<i", posture))
+        return ok
+
+    def set_position(self, chr_ins: int | None, x: float, y: float, z: float) -> bool:
+        """Teleport a character (requires writable=True). Use positions on known ground."""
+        phys = self._module(chr_ins, PHYS_MODULE)
+        return self.mem.write(phys + POSITION, struct.pack("<fff", x, y, z)) if phys else False
+
     def set_player_position(self, x: float, y: float, z: float) -> bool:
         """Teleport the player (requires writable=True). Use a position the player has stood on before."""
-        world = self._world()
-        player = self.mem.u64(world + PLAYER_INS) if world else None
-        bag = self.mem.u64(player + MODULE_BAG) if player else None
-        phys = self.mem.u64(bag + PHYS_MODULE) if bag else None
-        return self.mem.write(phys + POSITION, struct.pack("<fff", x, y, z)) if phys else False
+        return self.set_position(self.player_ins(), x, y, z)
