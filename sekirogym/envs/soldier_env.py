@@ -180,8 +180,12 @@ class SoldierEnv(gym.Env):
         for attempt in range(8):
             me = self._wait_in_game()
             cands = self._soldiers()
+            t_wait = time.time()
+            while not cands and time.time() - t_wait < 15.0:  # after a respawn, enemies load a few seconds later
+                time.sleep(1.0)
+                cands = self._soldiers()
             if not cands:
-                reasons.append("no candidates -> respawn")
+                reasons.append("no candidates after 15 s -> respawn")
                 self._force_respawn()
                 continue
             ins, s = self.rng.choice(cands)
