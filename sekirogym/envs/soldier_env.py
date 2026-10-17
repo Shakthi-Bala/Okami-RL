@@ -34,8 +34,9 @@ TARGETS = {
     "soldier": {"hp_max": (195,), "zone": ANCHOR, "leash": 25.0},
     "heavy": {"hp_max": (313,), "zone": ANCHOR, "leash": 25.0},
     "soldiers": {"hp_max": (195, 313), "zone": ANCHOR, "leash": 25.0},
-    # start: a position the human stood on and locked onto Yamauchi from (computed offsets can land off his platform)
-    "yamauchi": {"hp_max": (1113,), "zone": (-198.9, -40.0, 243.2), "leash": 40.0, "start": (-199.16, -42.19, 252.89),
+    # start: on Yamauchi's platform, 3.5 units north of his spawn; found by scripts/find_arena_start.py (solid ground,
+    # open path). The earlier start below the platform had a wall in between.
+    "yamauchi": {"hp_max": (1113,), "zone": (-198.9, -40.0, 243.2), "leash": 40.0, "start": (-198.9, -39.7, 239.7),
                  "home": (-198.9, -40.0, 243.2), "isolate": 30.0},
 }
 
