@@ -233,6 +233,9 @@ class SoldierEnv(gym.Env):
                 reasons.append(f"lock-on got {handle and hex(handle)}")
                 if handle is not None:
                     self.pad.tap("lock_on"); time.sleep(0.3)  # still the wrong enemy: drop the lock
+                if attempt == 3:  # stuck: reload the area so every enemy is back at its spawn, then retry
+                    reasons.append("forced area reload")
+                    self._force_respawn()
                 continue
             self.game.set_hp_posture(ins2, t.hp_max, t.posture_max)
             self.target_handle, self.target_ins = handle, ins2
