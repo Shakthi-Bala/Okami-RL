@@ -1,3 +1,3 @@
-from .memory import PlayerState, SekiroMemory
+from .memory import CharacterState, PlayerState, SekiroMemory
 
-__all__ = ["PlayerState", "SekiroMemory"]
+__all__ = ["CharacterState", "PlayerState", "SekiroMemory"]

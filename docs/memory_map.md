@@ -60,9 +60,23 @@ Enemies use the same data module class (vtable `0x142A8BE18`), so HP/posture off
 Their ChrIns vtable is `0x142A27F28` (player's PlayerIns is `0x142A2B338`).
 ~68 characters were loaded in the Ashina Outskirts area around Yamauchi.
 
-**Stable path from WorldChrMan to a specific enemy: TODO.** `[WorldChrMan+0x31A0]` points into a
-linked structure (3-qword nodes) that contains some enemy ChrIns pointers, but Yamauchi was not in
-the first entries walked. Enemy memory is reused after the player dies, so a path is required.
+### Lock-on target ✅ (2026-10-17)
+
+```
+handle    = (uint32)[WorldChrMan + 0xC978]   # 0xFFFFFFFF when not locked on
+ChrSet    = [WorldChrMan + 0x31B0]           # block holding ChrIns pointers for all loaded characters
+ChrIns    = the pointer in ChrSet[0:0x4000] whose ChrIns+0x08 == handle (entries irregularly spaced)
+```
+
+- **Character handle** = uint32 at `ChrIns + 0x08`. Stable per character across area reloads.
+  Format `0x1000GGII`-ish: middle digits are a group (`0x8xxx` area enemies, `0xCxxx` incl. Yamauchi,
+  `0x50000` player). Player `0x10050000`, Leader Yamauchi `0x1000C01F`.
+- `+0xC978` followed lock-on/release on Yamauchi through 7+ cycles, before and after an idol rest.
+  Not yet tested on a second enemy (soldiers had been killed).
+- `WorldChrMan + 0xAEA8` / `+0xAF38` also hold Yamauchi's handle while he is loaded (likely an
+  active-enemy list), independent of lock-on.
+- Cold handle lookup ~1.6 ms (cached afterwards); player + target read ~73 µs per step.
+- Verified end to end: while locked on, a landed hit read 873 → 793 HP, 165 → 135 posture.
 
 ### Leader Yamauchi (mini-boss, 2 deathblows), 2026-10-12
 

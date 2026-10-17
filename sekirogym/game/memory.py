@@ -21,6 +21,17 @@ DATA_MODULE = 0x18
 PHYS_MODULE = 0x68
 
 DATA_MODULE_VTABLE = 0x142A8BE18
+PLAYER_INS_VTABLE = 0x142A2B338
+ENEMY_INS_VTABLE = 0x142A27F28
+
+# Offsets inside a ChrIns (player or enemy)
+CHR_HANDLE = 0x08  # uint32, stable per character (e.g. player 0x10050000, Leader Yamauchi 0x1000C01F)
+
+# Lock-on target and character list, relative to WorldChrMan
+LOCK_TARGET = 0xC978        # uint32 handle of the locked-on character, NO_TARGET when not locked on
+NO_TARGET = 0xFFFFFFFF
+CHR_SET = 0x31B0            # pointer to a block holding ChrIns pointers for all loaded characters
+CHR_SET_BYTES = 0x4000      # block size to scan; entries are irregularly spaced (seen up to +0x2060)
 
 # Offsets inside the data module
 HP, HP_MAX = 0x130, 0x134
@@ -87,7 +98,8 @@ class ProcessMemory:
 
 
 @dataclass(frozen=True)
-class PlayerState:
+class CharacterState:
+    handle: int
     hp: int
     hp_max: int
     posture: int      # remaining posture; decreases when hit, 0 = posture broken
@@ -101,11 +113,15 @@ class PlayerState:
         return self.hp <= 0
 
 
-class SekiroMemory:
-    """Attach to a running Sekiro and read player state.
+PlayerState = CharacterState
 
-    Pointers are re-resolved on every read, so the player object moving on death/reload is handled.
-    `read_player()` returns None whenever there is no valid player (main menu, loading screen).
+
+class SekiroMemory:
+    """Attach to a running Sekiro and read player and lock-on target state.
+
+    Pointers are re-resolved on every read, so objects moving on death/reload are handled.
+    `read_player()` returns None whenever there is no valid player (main menu, loading screen);
+    `read_target()` returns None when nothing is locked on.
     """
 
     def __init__(self, pid: int | None = None):
@@ -113,6 +129,7 @@ class SekiroMemory:
         if pid is None:
             raise RuntimeError(f"{PROCESS_NAME} is not running")
         self.mem = ProcessMemory(pid)
+        self._chr_cache: dict[int, int] = {}  # handle -> ChrIns address
 
     def close(self) -> None:
         self.mem.close()
@@ -123,32 +140,72 @@ class SekiroMemory:
     def __exit__(self, *exc) -> None:
         self.close()
 
-    def _modules(self) -> tuple[int, int] | None:
+    def _world(self) -> int | None:
+        return self.mem.u64(MODULE_BASE + WORLD_CHR_MAN)
+
+    def _chr_header(self, chr_ins: int) -> tuple[int, int] | None:
+        """(vtable, handle) of a ChrIns, or None if unreadable."""
+        b = self.mem.read(chr_ins, CHR_HANDLE + 4)
+        return (struct.unpack_from("<Q", b, 0)[0], struct.unpack_from("<I", b, CHR_HANDLE)[0]) if b else None
+
+    def _read_chr(self, chr_ins: int | None) -> CharacterState | None:
         m = self.mem
-        world = m.u64(MODULE_BASE + WORLD_CHR_MAN)
-        player = m.u64(world + PLAYER_INS) if world else None
-        bag = m.u64(player + MODULE_BAG) if player else None
-        if not bag:
+        if not chr_ins:
+            return None
+        header = self._chr_header(chr_ins)
+        bag = m.u64(chr_ins + MODULE_BAG)
+        if header is None or not bag:
             return None
         data, phys = m.u64(bag + DATA_MODULE), m.u64(bag + PHYS_MODULE)
         if not data or not phys or m.u64(data) != DATA_MODULE_VTABLE:
             return None
-        return data, phys
-
-    def read_player(self) -> PlayerState | None:
-        mods = self._modules()
-        if mods is None:
-            return None
-        data, phys = mods
-        stats = self.mem.read(data + HP, POSTURE_MAX + 4 - HP)
-        pos = self.mem.read(phys + POSITION, 12)
+        stats = m.read(data + HP, POSTURE_MAX + 4 - HP)
+        pos = m.read(phys + POSITION, 12)
         if stats is None or pos is None:
             return None
         hp, hp_max = struct.unpack_from("<ii", stats, 0)
         posture, posture_max = struct.unpack_from("<ii", stats, POSTURE - HP)
         if hp_max <= 0 or posture_max <= 0 or not (0 <= hp <= hp_max):
             return None
-        return PlayerState(hp, hp_max, posture, posture_max, *struct.unpack("<fff", pos))
+        return CharacterState(header[1], hp, hp_max, posture, posture_max, *struct.unpack("<fff", pos))
+
+    def read_player(self) -> CharacterState | None:
+        world = self._world()
+        return self._read_chr(self.mem.u64(world + PLAYER_INS)) if world else None
+
+    def target_handle(self) -> int | None:
+        """Handle of the locked-on character, or None when not locked on."""
+        world = self._world()
+        b = self.mem.read(world + LOCK_TARGET, 4) if world else None
+        h = struct.unpack("<I", b)[0] if b else NO_TARGET
+        return None if h == NO_TARGET else h
+
+    def find_chr(self, handle: int) -> int | None:
+        """Resolve a character handle to its ChrIns address via the WorldChrMan character set."""
+        cached = self._chr_cache.get(handle)
+        if cached and self._chr_header(cached) in ((ENEMY_INS_VTABLE, handle), (PLAYER_INS_VTABLE, handle)):
+            return cached
+        self._chr_cache.pop(handle, None)
+        world = self._world()
+        arr = self.mem.u64(world + CHR_SET) if world else None
+        block = self.mem.read(arr, CHR_SET_BYTES) if arr else None
+        if not block:
+            return None
+        candidates = {q for (q,) in struct.iter_unpack("<Q", block) if 0x10000 < q < 0x7FFFFFFFFFFF}
+        for chr_ins in candidates:
+            header = self._chr_header(chr_ins)
+            if header and header[0] in (ENEMY_INS_VTABLE, PLAYER_INS_VTABLE) and header[1] == handle:
+                self._chr_cache[handle] = chr_ins
+                return chr_ins
+        return None
+
+    def read_chr_by_handle(self, handle: int) -> CharacterState | None:
+        return self._read_chr(self.find_chr(handle))
+
+    def read_target(self) -> CharacterState | None:
+        """State of the locked-on character (e.g. the boss), or None when not locked on."""
+        handle = self.target_handle()
+        return self.read_chr_by_handle(handle) if handle is not None else None
 
     def in_game(self) -> bool:
         return self.read_player() is not None
