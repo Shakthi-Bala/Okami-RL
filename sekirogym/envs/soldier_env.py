@@ -152,6 +152,24 @@ class SoldierEnv(gym.Env):
             self.pad.look(1.0, 0.0); time.sleep(0.2); self.pad.look(0.0, 0.0); time.sleep(0.1)
         return None
 
+    def _face(self, tx: float, tz: float, step_s: float = 0.35) -> None:
+        """Turn the player toward (tx, tz). Movement is camera-relative and lock-on (with no target) snaps the
+        camera behind the player, so: measure the stick's forward/right world directions, then step toward."""
+        def probe(stick):
+            a = self.game.read_player()
+            self.pad.move(*stick); time.sleep(0.2); self.pad.move(0.0, 0.0); time.sleep(0.25)
+            b = self.game.read_player()
+            v = np.array([b.x - a.x, b.z - a.z]); n = np.linalg.norm(v)
+            return v / n if n > 0.05 else None
+        f = probe((0.0, 1.0))
+        r = probe((1.0, 0.0))
+        me = self.game.read_player()
+        d = np.array([tx - me.x, tz - me.z]); d /= max(np.linalg.norm(d), 1e-6)
+        if f is None or r is None:
+            return
+        stick = np.array([d @ r, d @ f]); stick /= max(np.linalg.norm(stick), 1e-6)
+        self.pad.move(float(stick[0]), float(stick[1])); time.sleep(step_s); self.pad.move(0.0, 0.0); time.sleep(0.25)
+
     def _check_target(self, handle: int | None):
         """(state, ChrIns) if the locked character is a valid opponent for this env, else (None, None)."""
         ins = self.game.find_chr(handle) if handle is not None else None
@@ -199,6 +217,10 @@ class SoldierEnv(gym.Env):
                 reasons.append("teleport did not stick")
                 continue
             time.sleep(0.3)
+            if self.start is not None:  # fixed start: face the target so lock-on (camera snaps behind player) picks it
+                if self.game.target_handle() is not None:
+                    self.pad.tap("lock_on"); time.sleep(0.3)
+                self._face(s.x, s.z)
             handle = self._lock_on()
             t, ins2 = self._check_target(handle)
             for flick in (1.0, 1.0, 1.0, -1.0, -1.0, -1.0, -1.0):  # wrong enemy: flick the right stick to switch
