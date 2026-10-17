@@ -36,7 +36,7 @@ TARGETS = {
     "soldiers": {"hp_max": (195, 313), "zone": ANCHOR, "leash": 25.0},
     # start: a position the human stood on and locked onto Yamauchi from (computed offsets can land off his platform)
     "yamauchi": {"hp_max": (1113,), "zone": (-198.9, -40.0, 243.2), "leash": 40.0, "start": (-199.16, -42.19, 252.89),
-                 "home": (-198.9, -40.0, 243.2)},
+                 "home": (-198.9, -40.0, 243.2), "isolate": 30.0},
 }
 
 
@@ -66,7 +66,7 @@ class SoldierEnv(gym.Env):
         cfg = TARGETS[target]
         self.target_name = target
         self.allowed_hp_max, self.zone, self.leash = cfg["hp_max"], _P(*cfg["zone"]), cfg["leash"]
-        self.start, self.home = cfg.get("start"), cfg.get("home")
+        self.start, self.home, self.isolate = cfg.get("start"), cfg.get("home"), cfg.get("isolate")
         self.dt = 1.0 / hz
         self.max_steps = int(max_seconds * hz)
         self.win_hp_fraction = win_hp_fraction
@@ -152,7 +152,7 @@ class SoldierEnv(gym.Env):
             self.pad.look(1.0, 0.0); time.sleep(0.2); self.pad.look(0.0, 0.0); time.sleep(0.1)
         return None
 
-    def _face(self, tx: float, tz: float, step_s: float = 0.35) -> None:
+    def _face(self, tx: float, tz: float, step_s: float = 0.35) -> bool:
         """Turn the player toward (tx, tz). Movement is camera-relative and lock-on (with no target) snaps the
         camera behind the player, so: measure the stick's forward/right world directions, then step toward."""
         def probe(stick):
@@ -166,9 +166,10 @@ class SoldierEnv(gym.Env):
         me = self.game.read_player()
         d = np.array([tx - me.x, tz - me.z]); d /= max(np.linalg.norm(d), 1e-6)
         if f is None or r is None:
-            return
+            return False
         stick = np.array([d @ r, d @ f]); stick /= max(np.linalg.norm(stick), 1e-6)
         self.pad.move(float(stick[0]), float(stick[1])); time.sleep(step_s); self.pad.move(0.0, 0.0); time.sleep(0.25)
+        return True
 
     def _check_target(self, handle: int | None):
         """(state, ChrIns) if the locked character is a valid opponent for this env, else (None, None)."""
@@ -217,10 +218,18 @@ class SoldierEnv(gym.Env):
                 reasons.append("teleport did not stick")
                 continue
             time.sleep(0.3)
+            if self.isolate:  # boss duel: remove other enemies near the arena so lock-on can only pick the boss
+                for c in self.game.enemies():
+                    o = self.game._read_chr(c)
+                    if o and c != ins and o.hp > 0 and _dist(o, s) < self.isolate:
+                        self.game.set_hp_posture(c, hp=0)
+                time.sleep(0.3)
             if self.start is not None:  # fixed start: face the target so lock-on (camera snaps behind player) picks it
                 if self.game.target_handle() is not None:
                     self.pad.tap("lock_on"); time.sleep(0.3)
-                self._face(s.x, s.z)
+                for _ in range(3):  # the first inputs after a reload can be dropped
+                    if self._face(s.x, s.z):
+                        break
             handle = self._lock_on()
             t, ins2 = self._check_target(handle)
             for flick in (1.0, 1.0, 1.0, -1.0, -1.0, -1.0, -1.0):  # wrong enemy: flick the right stick to switch
