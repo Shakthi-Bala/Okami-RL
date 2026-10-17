@@ -31,7 +31,7 @@ Offsets taken from `sekiro.CT` ("enable .6" → `pPlayer`) and verified by live 
 | `+0x148` | int32 | posture **remaining** | ✅ see below |
 | `+0x14C` | int32 | max posture (120 at time of logging) | ✅ |
 
-Position (x, y, z floats): `PhysModule + 0x80/0x84/0x88`. y is likely height (unverified).
+Position (x, y, z floats): `PhysModule + 0x80/0x84/0x88`. y is height (verified: rises on jump).
 
 ## Observed behavior (2026-10-12, vs. Yamauchi, player HP max 320)
 
