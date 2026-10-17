@@ -152,23 +152,36 @@ class SoldierEnv(gym.Env):
             self.pad.look(1.0, 0.0); time.sleep(0.2); self.pad.look(0.0, 0.0); time.sleep(0.1)
         return None
 
-    def _face(self, tx: float, tz: float, step_s: float = 0.35) -> bool:
-        """Turn the player toward (tx, tz). Movement is camera-relative and lock-on (with no target) snaps the
-        camera behind the player, so: measure the stick's forward/right world directions, then step toward."""
-        def probe(stick):
+    def _face(self, tx: float, tz: float, step_s: float = 0.45) -> bool:
+        """Turn the player toward (tx, tz).
+
+        Movement is camera-relative, and lock-on with no target snaps the camera behind the player, so the
+        camera's world forward vector f is measured from short probe moves. Any probe can be blocked by a wall,
+        so several directions are tried and combined. Calibrated in game: right = (f.z, -f.x)."""
+        to_forward = {  # probe stick -> function mapping its world displacement v to an estimate of f
+            (1.0, 0.0): lambda v: np.array([-v[1], v[0]]),    # right r = (f.z, -f.x)  =>  f = (-r.z, r.x)
+            (0.0, -1.0): lambda v: -v,                       # back = -f
+            (-1.0, 0.0): lambda v: np.array([v[1], -v[0]]),  # left = -r
+            (0.0, 1.0): lambda v: v,                         # forward
+        }
+        ests = []
+        for stick, fn in to_forward.items():
             a = self.game.read_player()
-            self.pad.move(*stick); time.sleep(0.2); self.pad.move(0.0, 0.0); time.sleep(0.25)
+            self.pad.move(*stick); time.sleep(0.45); self.pad.move(0.0, 0.0); time.sleep(0.3)
             b = self.game.read_player()
-            v = np.array([b.x - a.x, b.z - a.z]); n = np.linalg.norm(v)
-            return v / n if n > 0.05 else None
-        f = probe((0.0, 1.0))
-        r = probe((1.0, 0.0))
+            v = np.array([b.x - a.x, b.z - a.z])
+            if np.linalg.norm(v) > 0.15:
+                ests.append(fn(v) / np.linalg.norm(v))
+            if len(ests) >= 2:
+                break
+        if not ests:
+            return False
+        f = np.mean(ests, axis=0); f /= max(np.linalg.norm(f), 1e-6)
+        r = np.array([f[1], -f[0]])
         me = self.game.read_player()
         d = np.array([tx - me.x, tz - me.z]); d /= max(np.linalg.norm(d), 1e-6)
-        if f is None or r is None:
-            return False
         stick = np.array([d @ r, d @ f]); stick /= max(np.linalg.norm(stick), 1e-6)
-        self.pad.move(float(stick[0]), float(stick[1])); time.sleep(step_s); self.pad.move(0.0, 0.0); time.sleep(0.25)
+        self.pad.move(float(stick[0]), float(stick[1])); time.sleep(step_s); self.pad.move(0.0, 0.0); time.sleep(0.3)
         return True
 
     def _check_target(self, handle: int | None):
