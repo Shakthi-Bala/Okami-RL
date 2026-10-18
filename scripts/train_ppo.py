@@ -44,7 +44,7 @@ class Tracker:
         self.f = open(self.csv_path, "a", newline="")
         self.w = csv.writer(self.f)
         if new:
-            self.w.writerow(["time", "episode", "result", "return", "steps", "seconds", "target", "timesteps"])
+            self.w.writerow(["time", "episode", "result", "return", "steps", "seconds", "target", "timesteps", "lives_taken"])
         self.rows = list(csv.reader(open(self.csv_path)))[1:] if not new else []
         self.recent = deque((r[2] for r in self.rows[-50:]), maxlen=50)
         self.wins = sum(r[2] == "win" for r in self.rows)
@@ -54,7 +54,7 @@ class Tracker:
 
     def on_episode_end(self, info: dict) -> None:
         row = [f"{time.time():.0f}", info["episode"], info["result"], f"{info['ep_return']:.3f}", info["ep_steps"],
-               f"{info['ep_seconds']:.1f}", hex(info["target"] or 0), self.timesteps]
+               f"{info['ep_seconds']:.1f}", hex(info["target"] or 0), self.timesteps, info.get("lives_taken", "")]
         self.w.writerow(row); self.f.flush(); self.rows.append([str(x) for x in row])
         self.recent.append(info["result"])
         n = len(self.rows)
@@ -65,8 +65,10 @@ class Tracker:
         if n % 10 == 0:
             wr = sum(r == "win" for r in self.recent) / len(self.recent)
             rets = [float(r[3]) for r in self.rows[-50:]]
+            lives = [float(r[8]) for r in self.rows[-50:] if len(r) > 8 and r[8] not in ("", None)]
             print(f"[summary] ep {n} | steps {self.timesteps} | win rate (last {len(self.recent)}) {wr:.0%} | "
-                  f"mean return {statistics.mean(rets):+.2f} | wins total {self.wins}", flush=True)
+                  f"mean return {statistics.mean(rets):+.2f} | wins total {self.wins}"
+                  + (f" | mean lives taken {statistics.mean(lives):.2f}" if lives else ""), flush=True)
         if time.time() - self.last_summary > 1800:
             self.last_summary = time.time()
             threading.Thread(target=self._post_summary, daemon=True).start()

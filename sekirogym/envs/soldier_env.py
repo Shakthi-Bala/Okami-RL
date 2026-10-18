@@ -37,7 +37,7 @@ TARGETS = {
     # start: on Yamauchi's platform, 3.5 units north of his spawn; found by scripts/find_arena_start.py (solid ground,
     # open path). The earlier start below the platform had a wall in between.
     "yamauchi": {"hp_max": (1113,), "zone": (-198.9, -40.0, 243.2), "leash": 40.0, "start": (-198.9, -39.7, 239.7),
-                 "home": (-198.9, -40.0, 243.2), "isolate": 30.0},
+                 "home": (-198.9, -40.0, 243.2), "isolate": 30.0, "lives": 2},
 }
 
 
@@ -68,6 +68,9 @@ class SoldierEnv(gym.Env):
         self.target_name = target
         self.allowed_hp_max, self.zone, self.leash = cfg["hp_max"], _P(*cfg["zone"]), cfg["leash"]
         self.start, self.home, self.isolate = cfg.get("start"), cfg.get("home"), cfg.get("isolate")
+        # Multi-life bosses: a real final deathblow kills a mini-boss permanently (save file), so lives are
+        # emulated: breaking life k (k < lives) gives LIFE_BONUS and refills the boss via memory write.
+        self.lives = cfg.get("lives", 1)
         self.dt = 1.0 / hz
         self.max_steps = int(max_seconds * hz)
         self.win_hp_fraction = win_hp_fraction
@@ -271,6 +274,7 @@ class SoldierEnv(gym.Env):
             raise RuntimeError(f"reset failed: could not start a duel ({'; '.join(reasons)})")
 
         self.episode += 1
+        self.life = 1
         self.steps = 0
         self.last_action = 0
         self.t_track, self.o_track = _Track(), _Track()
@@ -339,7 +343,17 @@ class SoldierEnv(gym.Env):
             reward = 2.0 * dealt_post + 2.0 * dealt_hp - 2.0 * took_hp - 0.5 * took_post - 0.002
             info.update(dealt_post=dealt_post, dealt_hp=dealt_hp, took_hp=took_hp, took_post=took_post)
             term = trunc = False
-            if tg.posture <= 0 or tg.hp <= 0 or tg.hp <= tg.hp_max * (1 - self.win_hp_fraction):
+            broken = tg.posture <= 0 or tg.hp <= 0 or tg.hp <= tg.hp_max * (1 - self.win_hp_fraction)
+            if broken and self.life < self.lives:
+                reward += 3.0
+                info["life_taken"] = self.life
+                if tg.hp <= 1:
+                    info["real_deathblow"] = True  # the agent landed an actual deathblow before the refill
+                print(f"[env] episode {self.episode}: life {self.life} taken at {self.steps / (1 / self.dt):.1f}s"
+                      + (" (REAL deathblow landed)" if info.get("real_deathblow") else ""), flush=True)
+                self.life += 1
+                self.game.set_hp_posture(self.target_ins, tg.hp_max, tg.posture_max)  # next life: full HP/posture
+            elif broken:
                 reward += 5.0; term = True; info["result"] = "win"
             elif me.hp <= me.hp_max * self.loss_hp_fraction:
                 reward -= 5.0; term = True; info["result"] = "loss"
@@ -353,7 +367,7 @@ class SoldierEnv(gym.Env):
             self.pad.release_all()
             self.pad.press("guard")  # stay safe while the learner updates / resets
             info.update(episode=self.episode, ep_return=self.ep_return, ep_steps=self.steps,
-                        ep_seconds=time.time() - self.ep_start)
+                        ep_seconds=time.time() - self.ep_start, lives_taken=self.life - 1 + (info.get("result") == "win"))
             if self.on_episode_end:
                 self.on_episode_end(info)
         if me is not None:
@@ -367,7 +381,7 @@ class SoldierEnv(gym.Env):
         if me and tg:
             v += [me.hp / me.hp_max, me.posture / me.posture_max, tg.hp / tg.hp_max, tg.posture / tg.posture_max]
             v += [min(_dist(me, tg), 10.0) / 10.0, float(np.clip((tg.y - me.y) / 5.0, -1, 1)), float(tg.attacking)]
-            v += [min(self.t_track.update(tg.action_id, now), 2.0) / 2.0, 0.0]
+            v += [min(self.t_track.update(tg.action_id, now), 2.0) / 2.0, (self.life - 1) / max(1, self.lives - 1)]
             onehot = [0.0] * (len(ACTION_VOCAB) + 2)
             aid = tg.action_id % 100_000_000 if tg.action_id >= 0 else tg.action_id
             if aid in ACTION_VOCAB:
