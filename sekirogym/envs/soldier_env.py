@@ -275,6 +275,7 @@ class SoldierEnv(gym.Env):
 
         self.episode += 1
         self.life = 1
+        self.grace_until = 0.0
         self.steps = 0
         self.last_action = 0
         self.t_track, self.o_track = _Track(), _Track()
@@ -344,6 +345,12 @@ class SoldierEnv(gym.Env):
             info.update(dealt_post=dealt_post, dealt_hp=dealt_hp, took_hp=took_hp, took_post=took_post)
             term = trunc = False
             broken = tg.posture <= 0 or tg.hp <= 0 or tg.hp <= tg.hp_max * (1 - self.win_hp_fraction)
+            if time.time() < self.grace_until:
+                # Life transition: the game holds a posture-broken enemy at 0 until its stagger ends and can
+                # overwrite the refill, so keep re-applying full HP/posture and don't count breaks yet.
+                if tg.posture < 0.9 * tg.posture_max or tg.hp < 0.9 * tg.hp_max:
+                    self.game.set_hp_posture(self.target_ins, tg.hp_max, tg.posture_max)
+                broken = False
             if broken and self.life < self.lives:
                 reward += 3.0
                 info["life_taken"] = self.life
@@ -353,6 +360,7 @@ class SoldierEnv(gym.Env):
                       + (" (REAL deathblow landed)" if info.get("real_deathblow") else ""), flush=True)
                 self.life += 1
                 self.game.set_hp_posture(self.target_ins, tg.hp_max, tg.posture_max)  # next life: full HP/posture
+                self.grace_until = time.time() + 4.0  # ~ the real second-life recovery time
             elif broken:
                 reward += 5.0; term = True; info["result"] = "win"
             elif me.hp <= me.hp_max * self.loss_hp_fraction:
