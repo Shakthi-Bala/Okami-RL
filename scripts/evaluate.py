@@ -21,6 +21,8 @@ from sekirogym.utils import notify  # noqa: E402
 
 
 def main() -> None:
+    import faulthandler
+    faulthandler.dump_traceback_later(300, repeat=True)  # if an episode stalls, print where every 5 min
     ap = argparse.ArgumentParser()
     ap.add_argument("--run", required=True)
     ap.add_argument("--target", default="yamauchi")
@@ -46,6 +48,7 @@ def main() -> None:
                 obs, _, term, trunc, info = env.step(action)
                 done = term or trunc
             row = {k: info.get(k) for k in ("result", "ep_return", "ep_seconds", "lives_taken")}
+            faulthandler.dump_traceback_later(300, repeat=True)  # reset the stall timer after each episode
             episodes.append(row)
             print(f"[eval] ep {ep + 1}/{args.episodes}: {row['result']:<9s} lives {row['lives_taken']}  "
                   f"return {row['ep_return']:+.2f}  {row['ep_seconds']:.1f}s", flush=True)

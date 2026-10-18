@@ -13,9 +13,9 @@ Souls-like boss fights are a hard RL problem: precise timing (deflects), partial
 real-time control, and sparse success. SekiroGym exposes the game as a Gymnasium-style environment
 with ground-truth state, so agents can learn from the same signals a skilled player reacts to.
 
-> **Status:** game interface, Gymnasium environment, and a first PPO baseline are working. A PPO agent
-> trained on memory features breaks **Leader Yamauchi's** posture in **54%** of duels at its best
-> (random agent: 0%). See [Results](#first-training-results) and [Roadmap](#roadmap).
+> **Status:** a PPO agent trained only on memory features beats the mini-boss **Leader Yamauchi**
+> through **both of his lives in 30 of 30** frozen-policy evaluation duels (random agent: 0 of 8 first-life
+> breaks). See [Full two-life fight](#full-two-life-fight-vs-leader-yamauchi) and [Roadmap](#roadmap).
 
 ## What works today
 
@@ -27,7 +27,7 @@ with ground-truth state, so agents can learn from the same signals a skilled pla
 | **Control the game** | Virtual Xbox 360 controller. Input registers in the game in **12–19 ms (~1 frame)** |
 | **Fast resets** | HP/posture restore + teleport by memory write. No deaths or loading screens between episodes |
 | **Gymnasium environment** | `SoldierEnv`: fixed 10 Hz loop (late p50 **0.3 ms**, max 1.9 ms), 10 discrete actions, damage-delta reward, isolated boss arena |
-| **Learning** | PPO, ~77k steps / ~1,000 episodes of real-time play: soldiers up to **96%** wins, Yamauchi **26% → 54%** (random: 0%) |
+| **Learning** | PPO in real time at 1× speed: soldiers up to **96%**. Yamauchi full two-life fight **12% → 96%** in training, **30 / 30** in evaluation |
 
 ## How it works
 
@@ -54,6 +54,37 @@ flowchart LR
   autonomous bot with enemy memory over 3,584 frames.
 - **Posture counts down in memory** (on-screen bar is inverted). Rewards use only damage deltas so
   natural regeneration is never rewarded.
+
+## Full two-life fight vs. Leader Yamauchi
+
+<p align="center">
+  <img src="docs/media/yamauchi_win.gif" width="420" alt="Frozen PPO policy fighting Leader Yamauchi on his platform and breaking both of his lives">
+  <br>
+  <sub>Frozen PPO policy (no learning, deterministic actions) taking both of Yamauchi's lives.</sub>
+</p>
+
+Yamauchi has **two lives**: his second life starts only after the first deathblow. An episode is a
+**win** only when **both** lives are broken (posture to 0, or 60% HP taken, on each life).
+
+| | Result |
+|---|---|
+| **Frozen-policy evaluation** (30 duels, deterministic) | **30 / 30 full wins**, 2.00 / 2 lives taken, median **22 s** per fight, 0 losses |
+| Training (751 episodes, 179k steps, ~6 h real time) | full-win rate **12% → 96%** (rolling 50), lives taken 0.5 → 1.94 |
+| Random agent | 0 / 8 duels reached even the first posture break |
+
+<p align="center">
+  <img src="docs/media/two_life_training.png" width="820" alt="Two-life training curves: full-win rate rising from about 12 percent to 96 percent, and lives taken per duel rising from 0.5 to 1.94">
+</p>
+
+How the second life is handled: a real final deathblow kills a mini-boss **permanently in the save
+file**, so lives are **emulated**. Breaking life 1 gives +3 reward and refills Yamauchi through a memory
+write, with a 4 s grace period (about his real recovery time, and long enough for the game to release
+its posture-broken state). Breaking life 2 is the win (+5). The current life is part of the observation.
+No real deathblow landed during training.
+
+Caveats: single seed, one fixed start position, emulated second life (no deathblow animation), and a
+policy warm-started from the earlier Yamauchi and soldier runs. Next up: multiple seeds, randomized
+starts, and a second boss.
 
 ## First training results
 
@@ -99,7 +130,8 @@ pip install -r requirements.txt
 python scripts/read_state.py --changes-only   # live player + lock-on target readout
 python scripts/test_input.py                  # virtual-controller check + latency
 python scripts/random_agent.py 5 yamauchi     # env sanity check with a random policy
-python scripts/train_ppo.py --target yamauchi --max-seconds 60 --run my_run   # train (create runs/my_run/STOP to stop)
+python scripts/train_ppo.py --target yamauchi --max-seconds 90 --run my_run   # train (create runs/my_run/STOP to stop)
+python scripts/evaluate.py --run my_run --target yamauchi --episodes 30        # frozen-policy evaluation
 python scripts/soldier_bot.py recordings/bot.pkl 300  # scripted data-collection bot (Ashina Outskirts)
 python scripts/record_demo.py recordings/demo 90      # record gameplay + per-frame memory readout
 ```
@@ -132,7 +164,8 @@ docs/                 memory map, input setup, pinned game version, full roadmap
 - [x] Reset primitive (teleport) and an autonomous bot that recovers from deaths
 - [x] Gymnasium env (observation, action space, reward, fixed-rate loop, instant resets, isolated arena)
 - [x] First PPO baselines: soldiers (up to 96%) and Leader Yamauchi (up to 54% posture breaks, random 0%)
-- [ ] Full-fight episodes (both of Yamauchi's lives), deflect-aware reward, multi-seed evaluation
+- [x] Full-fight episodes (both of Yamauchi's lives): **30 / 30** in frozen-policy evaluation
+- [ ] Multi-seed evaluation, randomized starts, deflect-aware reward
 - [ ] Human demonstrations, BC → RL fine-tuning, then bosses (Genichiro and beyond)
 
 Full research plan, related work, and evaluation protocol: [docs/roadmap.md](docs/roadmap.md).
