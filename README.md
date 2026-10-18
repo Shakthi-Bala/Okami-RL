@@ -58,10 +58,16 @@ flowchart LR
 ## Full two-life fight vs. Leader Yamauchi
 
 <p align="center">
-  <img src="docs/media/yamauchi_win.gif" width="420" alt="Frozen PPO policy fighting Leader Yamauchi on his platform and breaking both of his lives">
+  <img src="docs/media/yamauchi_defeat.gif" width="480" alt="Trained agent defeating Leader Yamauchi for real: first deathblow, his second life, second deathblow">
   <br>
-  <sub>Frozen PPO policy (no learning, deterministic actions) taking both of Yamauchi's lives.</sub>
+  <sub><b>The real defeat</b> (both deathblows, no memory writes during the fight). Full video: <a href="docs/media/yamauchi_defeat.mp4">yamauchi_defeat.mp4</a></sub>
 </p>
+
+**Real kill, first attempt, 15.7 s.** The frozen policy fought Yamauchi with **no emulation and no
+refills**. It broke his posture (180 → 0), landed the first deathblow, his second life rose with full
+HP and posture, and it broke him again for the second deathblow. One scripted rule was added: while
+the boss's posture is broken, press attack (the deathblow input). Training never let the agent take a
+deathblow, because the env refilled the boss at the posture break. Script: `scripts/defeat_boss.py`.
 
 Yamauchi has **two lives**: his second life starts only after the first deathblow. An episode is a
 **win** only when **both** lives are broken (posture to 0, or 60% HP taken, on each life).
@@ -165,6 +171,7 @@ docs/                 memory map, input setup, pinned game version, full roadmap
 - [x] Gymnasium env (observation, action space, reward, fixed-rate loop, instant resets, isolated arena)
 - [x] First PPO baselines: soldiers (up to 96%) and Leader Yamauchi (up to 54% posture breaks, random 0%)
 - [x] Full-fight episodes (both of Yamauchi's lives): **30 / 30** in frozen-policy evaluation
+- [x] **Leader Yamauchi defeated for real** (two deathblows, first attempt, recorded)
 - [ ] Multi-seed evaluation, randomized starts, deflect-aware reward
 - [ ] Human demonstrations, BC → RL fine-tuning, then bosses (Genichiro and beyond)
 
