@@ -28,6 +28,11 @@ python -u scripts/train_ppo.py --target genichiro_tutorial --run ppo_genichiro_t
 - Create `runs/ppo_genichiro_tutorial_v1/STOP` to stop after a policy step. Do not use the generic random/evaluation
   scripts for this target; the generic environment rejects unsafe tutorial death resets.
 - Offline guard regressions: `python -m unittest discover -s tests -v`.
+- Overnight supervision: `python -u scripts/supervise_tutorial.py --hours 6 --run ppo_genichiro_tutorial_v1`.
+  Use `--adopt-pid <trainer PID>` when the trainer is already running. The supervisor prevents sleep during
+  its budget, restarts failed workers, stops after three consecutive setup failures, and restores the
+  verified checkpoint with Sekiro closed at the end. It writes `supervisor.json` under the run folder,
+  posts a final Discord summary, and makes a local Git commit containing only its session report.
 
 Earlier max-HP-buffer experiments were rejected by the live game and removed. Do not claim their offline tests
 validate live tutorial safety. Any story exit requires checkpoint recovery and is not a successful episode.
