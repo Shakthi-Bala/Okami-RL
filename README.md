@@ -130,6 +130,8 @@ Full details in [docs/memory_map.md](docs/memory_map.md).
 
 ## Quick start
 
+**Full runbook and a record of everything we tried:** [INFO.md](INFO.md)
+
 Requirements: Windows 10/11, *Sekiro* on Steam at **v1.06** ([hash](docs/game_version.md)), Python 3.10+ (tested on 3.13).
 
 ```bash
