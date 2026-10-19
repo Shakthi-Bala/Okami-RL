@@ -135,7 +135,7 @@ class TutorialGenichiroEnv(SoldierEnv):
         subprocess.Popen([str(GAME_EXE)],cwd=GAME_EXE.parent)
         self.recoveries+=1
         self.combat_ready=self.menu_paused=False
-        deadline=time.monotonic()+180
+        deadline=time.monotonic()+240
         last_menu=last_lock=last_skip=last_status=0.
         teleported=False
         aligned=False
@@ -163,12 +163,9 @@ class TutorialGenichiroEnv(SoldierEnv):
             if now-last_status>5:
                 print(f'[tutorial] setup x={me.x:.1f} action={me.action_id} boss={boss.action_id if boss else None} lock={self.game.target_handle()}',flush=True)
                 last_status=now
-            # Start/A skips the known introductory cinematic, not combat inputs.
-            cinematic=(me.action_id in (700510,700511) or
-                       (teleported and me.x<-365 and boss and boss.action_id in (0,21000)))
-            if cinematic and now-last_skip>3:
-                print('[tutorial] skipping introductory cutscene',flush=True)
-                self.pad.tap('start'); time.sleep(.15); self.pad.tap('jump'); last_skip=now
+            # Player action IDs are request slots, not reliable cutscene flags.
+            # Let the intro finish. Ground displacement and a correct boss lock-on
+            # prove that playable combat has begun; never toggle Start speculatively.
             if boss and boss.hp_max==1598 and boss.posture_max==660:
                 if self.game.target_handle()==BOSS_HANDLE:
                     self.target_ins=self.game.find_chr(BOSS_HANDLE)
@@ -184,15 +181,14 @@ class TutorialGenichiroEnv(SoldierEnv):
                     self.need_restart=False
                     print('[tutorial] combat acquired; reset position recorded',flush=True)
                     return
-                if not cinematic and teleported and not aligned and me.x<-365:
-                    self._face(boss.x,boss.z,step_s=.6)
+                if teleported and not aligned and me.x<-365:
+                    aligned=self._face(boss.x,boss.z,step_s=.6)
                     self.pad.tap('lock_on'); time.sleep(.2)
-                    aligned=True
-                if not cinematic and aligned and self.game.target_handle()!=BOSS_HANDLE:
+                if aligned and self.game.target_handle()!=BOSS_HANDLE:
                     self.pad.move(0,1)
                 else:
                     self.pad.move(0,0)
-                if not cinematic and now-last_lock>.7:
+                if now-last_lock>.7:
                     self.pad.tap('lock_on'); last_lock=now
             if me.x>0: raise RuntimeError('Tutorial story exited during preparation; checkpoint remains available')
             time.sleep(.01)
