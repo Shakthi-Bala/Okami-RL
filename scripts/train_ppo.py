@@ -37,6 +37,7 @@ def _notification_worker():
         args, kwargs = _notify_queue.get()
         try:
             notify(*args, **kwargs)
+            print(f"[discord] delivered ({len(kwargs.get('files') or [])} attachments)", flush=True)
         except Exception as exc:
             print(f"[discord] failed: {type(exc).__name__}: {exc}", flush=True)
         finally:
@@ -87,8 +88,8 @@ class Tracker:
             print(f"[summary] ep {n} | steps {self.timesteps} | win rate (last {len(self.recent)}) {wr:.0%} | "
                   f"mean return {statistics.mean(rets):+.2f} | wins total {self.wins}"
                   + (f" | mean lives taken {statistics.mean(lives):.2f}" if lives else ""), flush=True)
-            if n == 10:
-                threading.Thread(target=self._post_sample, args=(info.copy(),), daemon=True).start()
+            if n == 10 or n % 100 == 0:
+                threading.Thread(target=self._post_sample, args=(info.copy(), n), daemon=True).start()
         if time.time() - self.last_summary > self.summary_seconds:
             self.last_summary = time.time()
             threading.Thread(target=self._post_summary, daemon=True).start()
@@ -108,16 +109,16 @@ class Tracker:
                     f"duel {info['ep_seconds']:.0f}s, return {info['ep_return']:+.2f})"
                     + (". Practice milestone only; no deathblow or full-fight victory." if self.practice else ""), files=clips or None)
 
-    def _post_sample(self, info):
+    def _post_sample(self, info, episode):
         files = []
-        video = self.rec.save_mp4(self.dir / "samples" / "episode_10.mp4")
+        video = self.rec.save_mp4(self.dir / "samples" / f"episode_{episode}.mp4")
         if video:
             files.append(video)
-        gif = self.rec.save_gif(self.dir / "samples" / "episode_10.gif",
+        gif = self.rec.save_gif(self.dir / "samples" / f"episode_{episode}.gif",
                                 caption=f"Training sample - {info['result']} - not a full victory")
         if gif:
             files.append(gif)
-        safe_notify(f"Training sample after 10 episodes: `{info['result']}`, {self.timesteps:,} steps. "
+        safe_notify(f"Training sample after {episode} episodes: `{info['result']}`, {self.timesteps:,} steps. "
                     "This is progress footage, not a full-fight win.", files=files or None)
 
     def chart(self) -> Path:

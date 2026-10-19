@@ -21,6 +21,8 @@ python -u scripts/train_ppo.py --target genichiro_tutorial --run ppo_genichiro_t
   background workers, so they do not block combat control.
 - GIFs are silent. MP4 clips optionally include system-output loopback audio, recorded in a separate process;
   a missing audio stream falls back to silent MP4. No microphone is opened.
+  The audio worker retains only a rolling twelve seconds. Training samples are posted after episode 10
+  and every 100 episodes, in addition to posture-break milestones; notification delivery is logged.
 - Optional audio dependencies: `python -m pip install --target .deps --no-deps -r requirements-audio.txt`.
 - Logs: `runs/ppo_genichiro_tutorial_v1/train.log`, `train.err.log`, `episodes.csv`, `latest.zip`.
   **Actual stepping** is marked `LIVE policy steps are running`; completed updates are marked
