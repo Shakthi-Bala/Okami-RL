@@ -214,8 +214,21 @@ class TutorialGenichiroEnv(SoldierEnv):
                     self.game.set_player_position(*self.start),self.game.set_position(self.target_ins,*self.home))):
             raise RuntimeError('Tutorial reset write failed')
         self._pause(False); self.pad.press('guard'); time.sleep(.15)
-        if self.game.target_handle()!=BOSS_HANDLE:
-            self.pad.tap('lock_on'); time.sleep(.25)
+        # A teleport can drop lock-on or leave the camera facing away. Reacquire
+        # under preparation protection instead of treating one missed R3 as a crash.
+        until=time.monotonic()+12
+        while self.game.target_handle()!=BOSS_HANDLE and time.monotonic()<until:
+            if self.stop_file.exists(): raise RuntimeError('Stop requested during reset')
+            boss=self.game.read_chr_by_handle(BOSS_HANDLE)
+            me=self.game.read_player()
+            if not boss or not me or me.dead:
+                self.need_restart=True
+                break
+            if self.game.target_handle() is not None:
+                self.pad.tap('lock_on'); time.sleep(.2)
+            self._face(boss.x,boss.z,step_s=.25)
+            self.pad.press('guard')
+            self.pad.tap('lock_on'); time.sleep(.35)
         cur=self._read()
         if not cur[0] or not cur[1] or not cur[2]:
             self.need_restart=True

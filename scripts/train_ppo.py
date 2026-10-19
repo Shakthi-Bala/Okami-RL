@@ -200,6 +200,7 @@ def main() -> None:
     env_class = TutorialGenichiroEnv if args.target == "genichiro_tutorial" else SoldierEnv
     try:
         env = env_class(target=args.target, max_seconds=args.max_seconds, on_episode_end=tracker.on_episode_end)
+        env.episode = len(tracker.rows)
     except Exception:
         recorder.close()
         raise

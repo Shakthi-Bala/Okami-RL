@@ -40,7 +40,7 @@ def metrics(folder):
     if (folder/'latest.zip').exists():
         try:
             with zipfile.ZipFile(folder/'latest.zip') as z:steps=json.loads(z.read('data')).get('num_timesteps',0)
-        except (OSError,zipfile.BadZipFile,KeyError):pass
+        except (OSError,zipfile.BadZipFile,KeyError,ValueError):pass
     return dict(episodes=len(rows),practice_wins=sum(r['result']=='win' for r in rows),checkpoint_steps=steps)
 def write_report(folder,state):
     relative=Path('docs/training_sessions')/(state['session']+'_genichiro.md')
@@ -93,6 +93,8 @@ def main():
                 if (folder/'train.log').exists():
                     archive=folder/'logs';archive.mkdir(exist_ok=True)
                     (archive/f'train_{time.time_ns()}.log').write_bytes((folder/'train.log').read_bytes())
+                    if (folder/'train.err.log').exists():
+                        (archive/f'train_{time.time_ns()}.err.log').write_bytes((folder/'train.err.log').read_bytes())
                 out=(folder/'train.log').open('w');err=(folder/'train.err.log').open('w')
                 hours=min(1,(deadline-time.time())/3600)
                 command=[sys.executable,'-u',str(ROOT/'scripts/train_ppo.py'),'--target','genichiro_tutorial',
@@ -102,6 +104,7 @@ def main():
                 out.close();err.close();pid=child.pid
                 (folder/'trainer.pid').write_text(str(pid))
                 state['attempts']+=1
+                state['last_launch']=time.time()
                 last_activity=time.time()
             else:
                 stamps=[p.stat().st_mtime for p in (folder/'train.log',folder/'episodes.csv') if p.exists()]
