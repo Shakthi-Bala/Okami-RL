@@ -73,6 +73,7 @@ def main():
                phase='supervising',pid=args.adopt_pid,attempts=0,restored=False)
     state_file=folder/'supervisor.json'
     stop=folder/'STOP';pid=args.adopt_pid;failures=0
+    baseline_steps=metrics(folder)['checkpoint_steps']
     k.SetThreadExecutionState(0x80000003)
     post(f'Overnight supervision active for at most {args.hours:g} hours. Run: {args.run}. '
          'Memory-only first-posture-break practice. Discord/media run separately. '
@@ -84,7 +85,8 @@ def main():
                     log=(folder/'train.log').read_text(errors='replace') if (folder/'train.log').exists() else ''
                     had_steps='LIVE policy steps are running' in log
                     failed='[train] crashed' in log or not had_steps
-                    failures=failures+1 if failed else 0
+                    progressed=metrics(folder)['checkpoint_steps']-baseline_steps>=256
+                    failures=failures+1 if failed and not progressed else 0
                     if failures>=3:
                         state['phase']='stopped_after_setup_failures'
                         post('Stopped after 3 consecutive setup failures. No success is claimed. Restoring the pre-fight checkpoint and leaving Sekiro closed.')
@@ -105,6 +107,7 @@ def main():
                 (folder/'trainer.pid').write_text(str(pid))
                 state['attempts']+=1
                 state['last_launch']=time.time()
+                baseline_steps=metrics(folder)['checkpoint_steps']
                 last_activity=time.time()
             else:
                 stamps=[p.stat().st_mtime for p in (folder/'train.log',folder/'episodes.csv') if p.exists()]

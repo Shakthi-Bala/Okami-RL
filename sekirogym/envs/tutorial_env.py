@@ -286,7 +286,8 @@ class TutorialGenichiroEnv(SoldierEnv):
         return self._obs(cur),float(reward),term,trunc,info
 
     def pause(self):
-        if self.guardian: self.guardian.protected=True
+        # PPO optimization pauses simulation mid-episode. Keep its accumulated
+        # damage; preparation protection is enabled explicitly by reset().
         self._pause(True)
 
     def close(self):
