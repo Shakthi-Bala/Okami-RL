@@ -38,6 +38,11 @@ TARGETS = {
     # open path). The earlier start below the platform had a wall in between.
     "yamauchi": {"hp_max": (1113,), "zone": (-198.9, -40.0, 243.2), "leash": 40.0, "start": (-198.9, -39.7, 239.7),
                  "home": (-198.9, -40.0, 243.2), "isolate": 30.0, "lives": 2},
+    # Measured on the opening/tutorial save; this is NOT rooftop Genichiro.
+    # The dedicated TutorialGenichiroEnv supplies guarded resets and never forces a death/reload.
+    "genichiro_tutorial": {"hp_max": (1598,), "zone": (-394.22, -43.85, 188.36), "leash": 45.0,
+                            "start": (-372.168, -46.284, 184.530),
+                            "home": (-394.217, -43.847, 188.356), "lives": 1},
 }
 
 
@@ -64,6 +69,8 @@ class SoldierEnv(gym.Env):
                  win_hp_fraction: float = 0.6, loss_hp_fraction: float = 0.3, on_episode_end=None,
                  seed: int | None = None):
         super().__init__()
+        if target == "genichiro_tutorial" and type(self) is SoldierEnv:
+            raise ValueError("Tutorial Genichiro requires TutorialGenichiroEnv; generic death resets advance the story")
         cfg = TARGETS[target]
         self.target_name = target
         self.allowed_hp_max, self.zone, self.leash = cfg["hp_max"], _P(*cfg["zone"]), cfg["leash"]

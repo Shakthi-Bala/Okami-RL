@@ -10,6 +10,7 @@ import multiprocessing as mp
 import queue
 import subprocess
 import tempfile
+import threading
 import time
 from pathlib import Path
 
@@ -65,11 +66,14 @@ def _capture_loop(cmds: mp.Queue, results: mp.Queue, seconds: float, fps: int, w
         if cmd is not None:
             if cmd[0] == "stop":
                 return
-            _, path, caption, secs = cmd
+            _, path, caption, secs, kind, audio_path = cmd
             fs = list(frames)[-int(secs * fps):] if secs else list(frames)
             try:
                 if len(fs) >= 5:
-                    _encode_gif(fs, fps, Path(path), caption)
+                    if kind == "mp4":
+                        _encode_mp4(fs, fps, Path(path), audio_path)
+                    else:
+                        _encode_gif(fs, fps, Path(path), caption)
                     results.put(path)
                 else:
                     results.put(None)
@@ -82,7 +86,7 @@ def _capture_loop(cmds: mp.Queue, results: mp.Queue, seconds: float, fps: int, w
                     time.sleep(1.0)
                     continue
                 cam = dxcam.create(output_color="BGR")
-            frame = cam.grab(region=region)
+            frame = cam.grab(region=region, new_frame_only=False)
             if frame is not None:
                 h = int(frame.shape[0] * width / frame.shape[1])
                 frames.append(cv2.resize(frame, (width, h), interpolation=cv2.INTER_AREA))
@@ -93,8 +97,13 @@ def _capture_loop(cmds: mp.Queue, results: mp.Queue, seconds: float, fps: int, w
 
 
 class RollingRecorder:
-    def __init__(self, seconds: float = 8.0, fps: int = 15, width: int = 480):
+    def __init__(self, seconds: float = 8.0, fps: int = 15, width: int = 480, audio_dir=None):
         self.args = (seconds, fps, width)
+        self._request_lock = threading.Lock()
+        self.audio = None
+        if audio_dir:
+            from .audio import LoopbackAudio
+            self.audio = LoopbackAudio(audio_dir)
         self._start()
 
     def _start(self) -> None:
@@ -110,15 +119,29 @@ class RollingRecorder:
     def save_gif(self, path: str | Path, caption: str = "", seconds: float | None = None,
                  timeout: float = 120.0) -> Path | None:
         """Ask the capture process to write a GIF of the buffered frames; waits for it to finish."""
-        self._ensure_alive()
-        self.cmds.put(("save", str(path), caption, seconds))
-        try:
-            out = self.results.get(timeout=timeout)
-        except queue.Empty:
-            return None
-        finally:
-            self._ensure_alive()  # a native crash mid-save leaves a fresh recorder behind
-        return Path(out) if out else None
+        return self._save(path, caption, seconds, timeout, "gif")
+
+    def save_mp4(self, path, seconds=None, timeout=120):
+        return self._save(path, "", seconds, timeout, "mp4")
+
+    def _save(self, path, caption, seconds, timeout, kind):
+        with self._request_lock:
+            self._ensure_alive()
+            path = Path(path)
+            path.parent.mkdir(parents=True, exist_ok=True)
+            audio_path = self.audio.snapshot(path.with_suffix('.wav'), seconds or self.args[0]) if self.audio and kind == "mp4" else None
+            self.cmds.put(("save", str(path), caption, seconds, kind, str(audio_path) if audio_path else None))
+            try:
+                out = self.results.get(timeout=timeout)
+            except queue.Empty:
+                # Recreate queues so a late response cannot be confused with a future request.
+                if self.proc.is_alive():
+                    self.proc.terminate(); self.proc.join(timeout=3)
+                self._start()
+                return None
+            finally:
+                self._ensure_alive()
+            return Path(out) if out else None
 
     def close(self) -> None:
         try:
@@ -127,3 +150,26 @@ class RollingRecorder:
         finally:
             if self.proc.is_alive():
                 self.proc.terminate()
+            if self.audio:
+                self.audio.close()
+
+
+def _encode_mp4(frames, fps, path, audio_path=None):
+    import cv2
+    with tempfile.TemporaryDirectory() as tmp:
+        raw = Path(tmp)/'video.avi'
+        h, w = frames[0].shape[:2]
+        writer = cv2.VideoWriter(str(raw), cv2.VideoWriter_fourcc(*'MJPG'), fps, (w,h))
+        if not writer.isOpened():
+            raise RuntimeError('Video writer could not open')
+        for frame in frames:
+            writer.write(frame)
+        writer.release()
+        command = ['ffmpeg','-y','-loglevel','error','-i',str(raw)]
+        if audio_path:
+            # Use the most recent audio matching the buffered video duration.
+            command += ['-sseof',str(-len(frames)/fps),'-i',audio_path,'-map','0:v:0','-map','1:a:0',
+                        '-af','apad','-c:a','aac','-b:a','96k']
+        command += ['-c:v','libx264','-preset','veryfast','-crf','28','-pix_fmt','yuv420p',
+                    '-t',str(len(frames)/fps),'-movflags','+faststart',str(path)]
+        subprocess.run(command, check=True, timeout=60)

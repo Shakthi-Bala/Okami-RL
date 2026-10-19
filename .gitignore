@@ -57,6 +57,7 @@ tools/
 
 # Local secrets
 .env
+.deps/
 
 # Small curated demo videos for the README are allowed
 !docs/media/*.mp4

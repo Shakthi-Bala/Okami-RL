@@ -66,7 +66,7 @@ def _post(payload: dict, files: list[Path]) -> None:
         _webhook_url(), data=bytes(body), method="POST",
         headers={"Content-Type": f"multipart/form-data; boundary={boundary}", "User-Agent": "SekiroGym (notify, 1.0)"},
     )
-    with urllib.request.urlopen(req, timeout=60) as resp:
+    with urllib.request.urlopen(req, timeout=15) as resp:
         resp.read()
 
 

@@ -5,6 +5,7 @@ Stop gracefully by creating runs/<run>/STOP. Resumes from runs/<run>/latest.zip 
 """
 import argparse
 import csv
+import queue
 import statistics
 import sys
 import threading
@@ -24,20 +25,35 @@ from stable_baselines3.common.callbacks import BaseCallback  # noqa: E402
 
 from sekirogym.capture import RollingRecorder  # noqa: E402
 from sekirogym.envs import SoldierEnv  # noqa: E402
+from sekirogym.envs.tutorial_env import TutorialGenichiroEnv  # noqa: E402
 from sekirogym.utils import notify  # noqa: E402
 
 
+_notify_queue = queue.Queue()
+_notify_started = False
+
+def _notification_worker():
+    while True:
+        args, kwargs = _notify_queue.get()
+        try:
+            notify(*args, **kwargs)
+        except Exception as exc:
+            print(f"[discord] failed: {type(exc).__name__}: {exc}", flush=True)
+        finally:
+            _notify_queue.task_done()
+
 def safe_notify(*a, **k):
-    try:
-        notify(*a, **k)
-    except Exception as e:  # never let Discord break training
-        print(f"[discord] failed: {e}", flush=True)
+    global _notify_started
+    if not _notify_started:
+        _notify_started = True
+        threading.Thread(target=_notification_worker, daemon=True).start()
+    _notify_queue.put((a, k))
 
 
 class Tracker:
     """Episode log, win GIFs, periodic Discord summaries."""
 
-    def __init__(self, run_dir: Path, recorder: RollingRecorder, target: str):
+    def __init__(self, run_dir: Path, recorder: RollingRecorder, target: str, summary_minutes=30):
         self.dir, self.rec, self.target = run_dir, recorder, target
         self.csv_path = run_dir / "episodes.csv"
         new = not self.csv_path.exists()
@@ -51,6 +67,8 @@ class Tracker:
         self.timesteps = 0
         self.start = time.time()
         self.last_summary = time.time()
+        self.summary_seconds = summary_minutes*60
+        self.practice = target == "genichiro_tutorial"
 
     def on_episode_end(self, info: dict) -> None:
         row = [f"{time.time():.0f}", info["episode"], info["result"], f"{info['ep_return']:.3f}", info["ep_steps"],
@@ -69,16 +87,38 @@ class Tracker:
             print(f"[summary] ep {n} | steps {self.timesteps} | win rate (last {len(self.recent)}) {wr:.0%} | "
                   f"mean return {statistics.mean(rets):+.2f} | wins total {self.wins}"
                   + (f" | mean lives taken {statistics.mean(lives):.2f}" if lives else ""), flush=True)
-        if time.time() - self.last_summary > 1800:
+            if n == 10:
+                threading.Thread(target=self._post_sample, args=(info.copy(),), daemon=True).start()
+        if time.time() - self.last_summary > self.summary_seconds:
             self.last_summary = time.time()
             threading.Thread(target=self._post_summary, daemon=True).start()
 
     def _post_win(self, k: int, info: dict) -> None:
+        label = "practice posture break" if self.practice else "win"
+        clips = []
+        if k <= 3 or k % 25 == 0:
+            video = self.rec.save_mp4(self.dir / "wins" / f"win_{k:05d}.mp4")
+            if video:
+                clips.append(video)
         gif = self.rec.save_gif(self.dir / "wins" / f"win_{k:05d}.gif",
-                                caption=f"PPO agent - win #{k} - episode {info['episode']} - {info['ep_seconds']:.0f}s duel")
+                                caption=f"PPO - {label} #{k} - ep {info['episode']} - {info['ep_seconds']:.0f}s")
         if gif:
-            safe_notify(f"🏆 **Win #{k}** vs {self.target} (episode {len(self.rows)}, {self.timesteps:,} steps, "
-                        f"duel {info['ep_seconds']:.0f}s, return {info['ep_return']:+.2f})", files=[gif])
+            clips.append(gif)
+        safe_notify(f"🏆 **{label.title()} #{k}** vs {self.target} (episode {len(self.rows)}, {self.timesteps:,} steps, "
+                    f"duel {info['ep_seconds']:.0f}s, return {info['ep_return']:+.2f})"
+                    + (". Practice milestone only; no deathblow or full-fight victory." if self.practice else ""), files=clips or None)
+
+    def _post_sample(self, info):
+        files = []
+        video = self.rec.save_mp4(self.dir / "samples" / "episode_10.mp4")
+        if video:
+            files.append(video)
+        gif = self.rec.save_gif(self.dir / "samples" / "episode_10.gif",
+                                caption=f"Training sample - {info['result']} - not a full victory")
+        if gif:
+            files.append(gif)
+        safe_notify(f"Training sample after 10 episodes: `{info['result']}`, {self.timesteps:,} steps. "
+                    "This is progress footage, not a full-fight win.", files=files or None)
 
     def chart(self) -> Path:
         res = [r[2] for r in self.rows]; rets = [float(r[3]) for r in self.rows]
@@ -110,9 +150,18 @@ class Hooks(BaseCallback):
         super().__init__()
         self.env, self.tracker, self.dir, self.deadline = env, tracker, run_dir, deadline
         self.last_ckpt = 0
+        self.started = False
 
     def _on_step(self) -> bool:
         self.tracker.timesteps = self.num_timesteps
+        if not self.started:
+            self.started = True
+            self.tracker.rec._ensure_alive()
+            print("[train] LIVE policy steps are running", flush=True)
+            threading.Thread(target=safe_notify, args=(
+                f"PPO policy stepping is now active against `{self.env.target_name}`. "
+                + ("First-stage posture-break practice with normal HP, memory resets and checkpoint recovery; no full-win claims."
+                   if self.env.target_name == "genichiro_tutorial" else ""),), daemon=True).start()
         if self.num_timesteps - self.last_ckpt >= 5000:
             self.last_ckpt = self.num_timesteps
             self.model.save(self.dir / "latest.zip")
@@ -125,6 +174,11 @@ class Hooks(BaseCallback):
     def _on_rollout_end(self) -> None:
         self.env.pause()  # hold guard while PPO updates
 
+    def _on_rollout_start(self) -> None:
+        if self.num_timesteps:
+            self.model.save(self.dir / "latest.zip")
+            print(f"[train] PPO update complete; checkpoint saved at {self.num_timesteps} steps", flush=True)
+
 
 def main() -> None:
     ap = argparse.ArgumentParser()
@@ -133,26 +187,36 @@ def main() -> None:
     ap.add_argument("--run", default="ppo_soldiers_v1")
     ap.add_argument("--max-seconds", type=float, default=40.0, help="episode time limit")
     ap.add_argument("--init-from", default=None, help="warm-start from another run's latest.zip")
+    ap.add_argument("--n-steps", type=int, default=1024)
+    ap.add_argument("--summary-minutes", type=float, default=30)
+    ap.add_argument("--audio", action="store_true", help="optional system-output audio in MP4 clips")
     args = ap.parse_args()
     run_dir = ROOT / "runs" / args.run
     (run_dir / "checkpoints").mkdir(parents=True, exist_ok=True)
 
-    recorder = RollingRecorder(seconds=8.0, fps=15, width=480)
-    tracker = Tracker(run_dir, recorder, args.target)
-    env = SoldierEnv(target=args.target, max_seconds=args.max_seconds, on_episode_end=tracker.on_episode_end)
+    recorder = RollingRecorder(seconds=8.0, fps=15, width=480,
+                               audio_dir=run_dir/"audio" if args.audio else None)
+    tracker = Tracker(run_dir, recorder, args.target, args.summary_minutes)
+    env_class = TutorialGenichiroEnv if args.target == "genichiro_tutorial" else SoldierEnv
+    try:
+        env = env_class(target=args.target, max_seconds=args.max_seconds, on_episode_end=tracker.on_episode_end)
+    except Exception:
+        recorder.close()
+        raise
     latest = run_dir / "latest.zip"
     if not latest.exists() and args.init_from:
-        model = PPO.load(ROOT / "runs" / args.init_from / "latest.zip", env=env, device="cpu")
+        model = PPO.load(ROOT / "runs" / args.init_from / "latest.zip", env=env, device="cpu", n_steps=args.n_steps)
         print(f"[train] warm-started from run {args.init_from} ({model.num_timesteps} steps)", flush=True)
     elif latest.exists():
-        model = PPO.load(latest, env=env, device="cpu")
+        model = PPO.load(latest, env=env, device="cpu", n_steps=args.n_steps)
         print(f"[train] resumed from {latest} at {model.num_timesteps} steps", flush=True)
     else:
-        model = PPO("MlpPolicy", env, n_steps=1024, batch_size=128, n_epochs=10, gamma=0.98, gae_lambda=0.95,
+        model = PPO("MlpPolicy", env, n_steps=args.n_steps, batch_size=128, n_epochs=10, gamma=0.98, gae_lambda=0.95,
                     ent_coef=0.01, learning_rate=3e-4, policy_kwargs=dict(net_arch=[128, 128]), device="cpu",
                     verbose=0)
-    safe_notify(f"🚀 **Training started**: PPO vs `{args.target}`, run `{args.run}`, up to {args.hours:g} h. "
-                f"Win GIFs: first 10 wins and every 25th. Progress chart every 30 min.")
+    safe_notify(f"🚀 **Training initializing**: PPO vs `{args.target}`, run `{args.run}`, up to {args.hours:g} h. "
+                f"GIFs: first 10 milestones and every 25th; MP4: first 3 and every 25th. Charts every {args.summary_minutes:g} min."
+                + (" Tutorial first-stage PRACTICE only; no full combat victories." if tracker.practice else ""))
     hooks = Hooks(env, tracker, run_dir, time.time() + args.hours * 3600)
     try:
         model.learn(total_timesteps=10_000_000, callback=hooks, reset_num_timesteps=not latest.exists())
@@ -168,6 +232,9 @@ def main() -> None:
     safe_notify(f"⏹️ **Training {status}** after {model.num_timesteps:,} steps, {len(tracker.rows)} episodes, "
                 f"{tracker.wins} wins. Model saved to `runs/{args.run}/latest.zip`.",
                 files=[tracker.chart()] if tracker.rows else None)
+    notify_deadline = time.monotonic()+20
+    while _notify_queue.unfinished_tasks and time.monotonic()<notify_deadline:
+        time.sleep(0.1)  # combat has ended; allow the final background update to finish
 
 
 if __name__ == "__main__":

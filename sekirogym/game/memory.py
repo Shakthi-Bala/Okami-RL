@@ -7,7 +7,6 @@ from __future__ import annotations
 import ctypes
 import ctypes.wintypes as wt
 import struct
-import subprocess
 from dataclasses import dataclass
 
 PROCESS_NAME = "sekiro.exe"
@@ -63,17 +62,42 @@ _k32.CloseHandle.argtypes = [wt.HANDLE]
 _k32.GetExitCodeProcess.argtypes = [wt.HANDLE, ctypes.POINTER(wt.DWORD)]
 _STILL_ACTIVE = 259
 
+class _MemoryRegion(ctypes.Structure):
+    _fields_ = [("base", ctypes.c_void_p), ("allocation", ctypes.c_void_p),
+                ("allocation_protect", wt.DWORD), ("partition", wt.WORD),
+                ("size", ctypes.c_size_t), ("state", wt.DWORD),
+                ("protect", wt.DWORD), ("kind", wt.DWORD)]
+
+_k32.VirtualQueryEx.argtypes = [wt.HANDLE, ctypes.c_void_p, ctypes.POINTER(_MemoryRegion), ctypes.c_size_t]
+_k32.VirtualQueryEx.restype = ctypes.c_size_t
+
 
 def find_pid(name: str = PROCESS_NAME) -> int | None:
-    out = subprocess.run(
-        ["tasklist", "/FI", f"IMAGENAME eq {name}", "/FO", "CSV", "/NH"],
-        capture_output=True, text=True,
-    ).stdout
-    for line in out.splitlines():
-        fields = [f.strip('"') for f in line.split(",")]
-        if len(fields) > 1 and fields[0].lower() == name.lower():
-            return int(fields[1])
-    return None
+    """Enumerate processes directly; does not depend on tasklist/PATH/localization."""
+    class Entry(ctypes.Structure):
+        _fields_ = [("size", wt.DWORD), ("usage", wt.DWORD), ("pid", wt.DWORD),
+                    ("heap", ctypes.c_size_t), ("module", wt.DWORD), ("threads", wt.DWORD),
+                    ("parent", wt.DWORD), ("priority", wt.LONG), ("flags", wt.DWORD),
+                    ("exe", wt.WCHAR * 260)]
+
+    _k32.CreateToolhelp32Snapshot.argtypes = [wt.DWORD, wt.DWORD]
+    _k32.CreateToolhelp32Snapshot.restype = wt.HANDLE
+    _k32.Process32FirstW.argtypes = [wt.HANDLE, ctypes.POINTER(Entry)]
+    _k32.Process32NextW.argtypes = [wt.HANDLE, ctypes.POINTER(Entry)]
+    snapshot = _k32.CreateToolhelp32Snapshot(2, 0)
+    if snapshot == ctypes.c_void_p(-1).value:
+        raise ctypes.WinError(ctypes.get_last_error())
+    try:
+        entry = Entry()
+        entry.size = ctypes.sizeof(entry)
+        found = _k32.Process32FirstW(snapshot, ctypes.byref(entry))
+        while found:
+            if entry.exe.casefold() == name.casefold():
+                return int(entry.pid)
+            found = _k32.Process32NextW(snapshot, ctypes.byref(entry))
+        return None
+    finally:
+        _k32.CloseHandle(snapshot)
 
 
 class ProcessMemory:
@@ -224,14 +248,46 @@ class SekiroMemory:
         world = self._world()
         arr = self.mem.u64(world + CHR_SET) if world else None
         block = self.mem.read(arr, CHR_SET_BYTES) if arr else None
-        if not block:
-            return None
+        block = block or b""
         candidates = {q for (q,) in struct.iter_unpack("<Q", block) if 0x10000 < q < 0x7FFFFFFFFFFF}
         for chr_ins in candidates:
             header = self._chr_header(chr_ins)
             if header and header[0] in (ENEMY_INS_VTABLE, PLAYER_INS_VTABLE) and header[1] == handle:
                 self._chr_cache[handle] = chr_ins
                 return chr_ins
+        # Pause-menu allocations can leave the short legacy character block incomplete.
+        # Cold lookup fallback: inspect readable private memory near the live player,
+        # matching both the character vtable and handle, then validate the stats module.
+        player = self.player_ins()
+        if not player:
+            return None
+        signature = struct.pack("<QI", ENEMY_INS_VTABLE, handle)
+        cursor, limit = max(0x10000, player-0x4000000), player+0x4000000
+        matches = []
+        while cursor < limit:
+            region = _MemoryRegion()
+            if not _k32.VirtualQueryEx(self.mem.handle, ctypes.c_void_p(cursor), ctypes.byref(region), ctypes.sizeof(region)):
+                break
+            end = min(limit, region.base+region.size)
+            if end <= cursor:
+                break
+            if region.state == 0x1000 and region.kind == 0x20000 and not region.protect & 0x101:
+                for start in range(cursor, end, 0x100000):
+                    raw = self.mem.read(start, min(0x100000+16, end-start))
+                    if not raw:
+                        continue
+                    offset = raw.find(signature)
+                    while offset >= 0:
+                        address = start+offset
+                        state = self._read_chr(address)
+                        if state and state.handle == handle:
+                            matches.append((state.action_id < 0, address))
+                        offset = raw.find(signature, offset+1)
+            cursor = end
+        if matches:
+            address = min(matches)[1]
+            self._chr_cache[handle] = address
+            return address
         return None
 
     def read_chr_by_handle(self, handle: int) -> CharacterState | None:

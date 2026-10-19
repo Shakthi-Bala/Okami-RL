@@ -1,5 +1,37 @@
 # INFO: how to run SekiroGym and how the agent learned to beat Leader Yamauchi
 
+## Opening Genichiro setup (2026-10-19)
+
+The new target `genichiro_tutorial` is the opening Ashina Reservoir encounter, before the prosthetic arm.
+It is separate from rooftop Genichiro. Stage one is **one posture break**, not a full combat victory.
+The controller uses the existing 48 memory features and 10 actions, at 10 Hz; screenshots are not policy inputs.
+
+```powershell
+python -u scripts/train_ppo.py --target genichiro_tutorial --run ppo_genichiro_tutorial_v1 --init-from ppo_yamauchi_2lives_v1 --hours 1 --max-seconds 45 --n-steps 256 --summary-minutes 10 --audio
+```
+
+- `sekirogym/envs/tutorial_env.py` handles continuous observation/action/reward, early losses, practice posture breaks,
+  memory resets, intro handling, and restoration of the verified pre-fight save when the tutorial story exits.
+- Maximum HP and invulnerability are not changed. Preparation refills HP/posture; policy episodes use ordinary HP.
+- `saves/20261019_125351Z_genichiro_tutorial_pre_fight/S0000.sl2` is the immutable checkpoint. Its SHA256 is checked
+  before each restore; the current save is preserved, Sekiro is closed, and the checkpoint is copied and checked.
+- A restored save loads inside the secret passage. A successful load is not yet proof the intro has finished:
+  the controller waits until the actual boss is locked on before collecting PPO transitions.
+- During PPO updates the tutorial environment opens the pause menu. Discord sending and media encoding run in
+  background workers, so they do not block combat control.
+- GIFs are silent. MP4 clips optionally include system-output loopback audio, recorded in a separate process;
+  a missing audio stream falls back to silent MP4. No microphone is opened.
+- Optional audio dependencies: `python -m pip install --target .deps --no-deps -r requirements-audio.txt`.
+- Logs: `runs/ppo_genichiro_tutorial_v1/train.log`, `train.err.log`, `episodes.csv`, `latest.zip`.
+  **Actual stepping** is marked `LIVE policy steps are running`; completed updates are marked
+  `PPO update complete`. A saved model with zero timesteps is not evidence of training.
+- Create `runs/ppo_genichiro_tutorial_v1/STOP` to stop after a policy step. Do not use the generic random/evaluation
+  scripts for this target; the generic environment rejects unsafe tutorial death resets.
+- Offline guard regressions: `python -m unittest discover -s tests -v`.
+
+Earlier max-HP-buffer experiments were rejected by the live game and removed. Do not claim their offline tests
+validate live tutorial safety. Any story exit requires checkpoint recovery and is not a successful episode.
+
 This is the working notebook for the project: **how to set up and run everything**, and **every problem we
 hit, what we tried, and what worked** on the way from "read one HP value" to "a trained agent kills Leader
 Yamauchi through both of his lives". For the overview, see [README.md](README.md).
