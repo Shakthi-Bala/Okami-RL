@@ -175,7 +175,7 @@ class Hooks(BaseCallback):
         self.env.pause()  # hold guard while PPO updates
 
     def _on_rollout_start(self) -> None:
-        if self.num_timesteps:
+        if self.started and self.num_timesteps:
             self.model.save(self.dir / "latest.zip")
             print(f"[train] PPO update complete; checkpoint saved at {self.num_timesteps} steps", flush=True)
 
