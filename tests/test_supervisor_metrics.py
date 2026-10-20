@@ -10,7 +10,7 @@ class MetricsTests(unittest.TestCase):
             folder=Path(directory)
             (folder/'episodes.csv').write_text('100,1,loss,-5,20,2,0x123,20,0\n'
                                              '102,2,win,5,30,3,0x123,50,2\n103,3,loss')
-            self.assertEqual(metrics(folder),dict(episodes=2,practice_wins=1,checkpoint_steps=0))
+            self.assertEqual(metrics(folder),dict(episodes=2,practice_wins=1,first_life_episodes=1,checkpoint_steps=0))
 
     def test_header_only_is_an_empty_run(self):
         with tempfile.TemporaryDirectory() as directory:

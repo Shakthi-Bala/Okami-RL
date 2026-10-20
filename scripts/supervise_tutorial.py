@@ -43,7 +43,8 @@ def metrics(folder):
         try:
             with zipfile.ZipFile(folder/'latest.zip') as z:steps=json.loads(z.read('data')).get('num_timesteps',0)
         except (OSError,zipfile.BadZipFile,KeyError,ValueError):pass
-    return dict(episodes=len(rows),practice_wins=sum(r[2]=='win' for r in rows),checkpoint_steps=steps)
+    return dict(episodes=len(rows),practice_wins=sum(r[2]=='win' for r in rows),
+                first_life_episodes=sum(r[8] in ('1','2') for r in rows),checkpoint_steps=steps)
 def write_report(folder,state):
     relative=Path('docs/training_sessions')/(state['session']+'_genichiro.md')
     report=ROOT/relative;report.parent.mkdir(parents=True,exist_ok=True)
@@ -55,7 +56,8 @@ def write_report(folder,state):
                       +'Started (UTC): '+state['started_utc']+'\n\n'
                       +'Stopped (UTC): '+dt.datetime.now(dt.timezone.utc).isoformat()+'\n\n'
                       +'Episodes: '+str(m['episodes'])+'\n\n'
-                      +'Practice posture breaks: '+str(m['practice_wins'])+'\n\n'
+                      +'Episodes reaching the first simulated life: '+str(m['first_life_episodes'])+'\n\n'
+                      +'Completed simulated practice wins: '+str(m['practice_wins'])+'\n\n'
                       +'Latest saved PPO timesteps: '+str(m['checkpoint_steps'])+'\n\n'
                       +'Run: runs/'+folder.name+'\n\n'
                       +'Real evaluation: '+str(state.get('evaluation_report','not requested'))+'\n\n'
