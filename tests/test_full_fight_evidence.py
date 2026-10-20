@@ -60,6 +60,7 @@ class EvidenceTests(unittest.TestCase):
                 self.mem=SimpleNamespace(pid=123)
                 self._chr_cache={}
             def close(self): pass
+            def target_handle(self):return 0x1000C032
             def set_hp_posture(self,*args):
                 raise AssertionError('Combat must never refill stats')
 
@@ -77,6 +78,7 @@ class EvidenceTests(unittest.TestCase):
                 self.samples=iter([boss(),boss(hp=1,posture=0),boss()]
                                   +[boss(hp=0,posture=0)]*20)
             def _new_session(self): pass
+            def reset(self):self._new_session()
             def _pause(self,value): pass
             def _read(self):
                 from sekirogym.game import CharacterState

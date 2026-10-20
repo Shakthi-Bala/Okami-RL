@@ -54,7 +54,7 @@ def write_report(folder,state):
                       +f'Opening Ashina Reservoir encounter; simulated {state.get("practice_lives",1)}-life practice.\n'
                       +'No full combat victories are claimed.\n\n'
                       +'Started (UTC): '+state['started_utc']+'\n\n'
-                      +'Stopped (UTC): '+dt.datetime.now(dt.timezone.utc).isoformat()+'\n\n'
+                      +'Updated (UTC): '+dt.datetime.now(dt.timezone.utc).isoformat()+'\n\n'
                       +'Episodes: '+str(m['episodes'])+'\n\n'
                       +'Episodes reaching the first simulated life: '+str(m['first_life_episodes'])+'\n\n'
                       +'Completed simulated practice wins: '+str(m['practice_wins'])+'\n\n'
@@ -77,6 +77,11 @@ def main():
     ap.add_argument('--video-width',type=int,default=480)
     ap.add_argument('--video-fps',type=int,default=15)
     ap.add_argument('--full-eval',action='store_true')
+    ap.add_argument('--init-checkpoint',type=Path)
+    ap.add_argument('--gamma',type=float,default=.98)
+    ap.add_argument('--ent-coef',type=float,default=.01)
+    ap.add_argument('--learning-rate',type=float,default=3e-4)
+    ap.add_argument('--n-steps',type=int,default=256)
     args=ap.parse_args()
     folder=ROOT/'runs'/args.run;folder.mkdir(parents=True,exist_ok=True)
     start=time.time();deadline=min(start+args.hours*3600,args.deadline_epoch or float('inf'))
@@ -88,6 +93,8 @@ def main():
     state_file=folder/'supervisor.json'
     stop=folder/'STOP';pid=args.adopt_pid;failures=0
     baseline_steps=metrics(folder)['checkpoint_steps']
+    next_report=start+3600
+    (folder/'run_config.json').write_text(json.dumps(vars(args),default=str,indent=2))
     k.SetThreadExecutionState(0x80000003)
     post(f'Overnight supervision active for at most {args.hours:g} hours. Run: {args.run}. '
          f'Simulated {args.practice_lives}-life practice; real-fight evaluation at end: {args.full_eval}. '
@@ -116,9 +123,11 @@ def main():
                 hours=min(1,(training_deadline-time.time())/3600)
                 command=[sys.executable,'-u',str(ROOT/'scripts/train_ppo.py'),'--target','genichiro_tutorial',
                          '--run',args.run,'--init-from','ppo_yamauchi_2lives_v1','--hours',str(hours),
-                         '--max-seconds',str(args.max_seconds),'--n-steps','256','--summary-minutes','10','--audio',
+                         '--max-seconds',str(args.max_seconds),'--n-steps',str(args.n_steps),'--summary-minutes','10','--audio',
                          '--practice-lives',str(args.practice_lives),'--loss-hp-fraction',str(args.loss_hp_fraction),
-                         '--video-width',str(args.video_width),'--video-fps',str(args.video_fps)]
+                         '--video-width',str(args.video_width),'--video-fps',str(args.video_fps),
+                         '--gamma',str(args.gamma),'--ent-coef',str(args.ent_coef),'--learning-rate',str(args.learning_rate)]
+                if args.init_checkpoint:command.extend(['--init-checkpoint',str(args.init_checkpoint)])
                 child=subprocess.Popen(command,cwd=ROOT,stdout=out,stderr=err,creationflags=subprocess.CREATE_NO_WINDOW)
                 out.close();err.close();pid=child.pid
                 (folder/'trainer.pid').write_text(str(pid))
@@ -134,6 +143,10 @@ def main():
                     kill_tree(pid);pid=None
             state.update(pid=pid,remaining_seconds=max(0,deadline-time.time()),**metrics(folder))
             temp=state_file.with_suffix('.tmp');temp.write_text(json.dumps(state,indent=2));temp.replace(state_file)
+            if time.time()>=next_report:
+                try:write_report(folder,state)
+                except Exception as exc:print(f'[supervisor] hourly report commit failed: {exc}',flush=True)
+                next_report=time.time()+3600
             time.sleep(3)
         if args.full_eval and state['phase']=='supervising' and not stop.exists() and time.time()<deadline-120:
             (folder/'PAUSE_FOR_EVAL').touch()
@@ -169,7 +182,7 @@ def main():
         except Exception as exc:state['restore_error']=str(exc)
         state.update(**metrics(folder))
         state_file.write_text(json.dumps(state,indent=2))
-        post(f"Run ended: {state['phase']}. Episodes: {state['episodes']}; practice posture breaks: {state['practice_wins']}; "
+        post(f"Run ended: {state['phase']}. Episodes: {state['episodes']}; first-life episodes: {state['first_life_episodes']}; simulated practice wins: {state['practice_wins']}; "
              f"saved PPO steps: {state['checkpoint_steps']}. Full victories are not claimed. Checkpoint restored: {state['restored']}.")
         try:write_report(folder,state)
         except Exception as exc:print(f'[supervisor] report commit failed: {exc}',flush=True)

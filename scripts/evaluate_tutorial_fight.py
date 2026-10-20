@@ -36,7 +36,9 @@ def fight(env, model, folder, seconds, assisted):
 
     # A file restore starts every attempt at the actual first life. Never use
     # TutorialGenichiroEnv.reset()/step(): those implement first-break practice.
-    env._new_session()
+    env.reset()
+    env.guardian.protected=True
+    env._pause(True)
     env.guardian.close()
     env.guardian = None
     pid = env.game.mem.pid
@@ -68,10 +70,14 @@ def fight(env, model, folder, seconds, assisted):
                 time.sleep(.1)
             env._pause(False)
             env.pad.release_all()
+            if env.game.target_handle()!=env.target_handle:
+                raise RuntimeError('Evaluation setup lost boss lock-on; attempt not released to policy')
             started = time.monotonic()
             missing_since = None
             assist_until = 0.
             next_tick = started
+            last_lock_request=0.
+            lock_lost_since=None
             with (folder/'states.jsonl').open('w', buffering=1) as states:
                 while time.monotonic()-started < seconds:
                     now = time.monotonic()
@@ -98,6 +104,15 @@ def fight(env, model, folder, seconds, assisted):
                             result = 'target_lost_requires_review'
                     else:
                         missing_since = None
+                        if not locked:
+                            lock_lost_since=lock_lost_since or now
+                            if now-last_lock_request>=.8:
+                                env.pad.tap('lock_on')
+                                last_lock_request=now
+                                row['lock_reacquire_input']=True
+                            if now-lock_lost_since>8:
+                                result='lock_lost_requires_review'
+                        else:lock_lost_since=None
                         if assisted and boss.posture<=0 and now>=assist_until:
                             env.pad.release_all()
                             if locked and ((me.x-boss.x)**2+(me.z-boss.z)**2)**.5>1.8:

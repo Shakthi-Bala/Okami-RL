@@ -14,6 +14,7 @@ from pathlib import Path
 from sekirogym.game import SekiroMemory
 from sekirogym.game.memory import find_pid
 from .soldier_env import SoldierEnv, _Track, _dist, _P
+from .combat_reward import combat_reward
 
 ROOT=Path(__file__).resolve().parents[2]
 BOSS_HANDLE=0x1000C032
@@ -216,6 +217,16 @@ class TutorialGenichiroEnv(SoldierEnv):
         raise RuntimeError('Timed out waiting for playable tutorial combat')
 
     def reset(self,*,seed=None,options=None):
+        for attempt in range(2):
+            try:
+                return self._reset_once(seed=seed,options=options)
+            except RuntimeError as exc:
+                self.need_restart=True
+                self.pad.release_all()
+                print(f'[tutorial] reset recovery {attempt+1}/2: {exc}',flush=True)
+                if attempt or self.stop_file.exists():raise
+
+    def _reset_once(self,*,seed=None,options=None):
         if self.need_restart or not self.combat_ready:
             self._new_session()
         self.guardian.protected=True
@@ -247,13 +258,22 @@ class TutorialGenichiroEnv(SoldierEnv):
                 break
             if self.game.target_handle() is not None:
                 self.pad.tap('lock_on'); time.sleep(.2)
+            # Recheck the live boss after physics has resumed. Place Wolf on the
+            # side toward the measured arena centre if a reset dropped lock-on.
+            dx,dz=self.home[0]-boss.x,self.home[2]-boss.z
+            distance=(dx*dx+dz*dz)**.5
+            if distance<1:
+                dx,dz=self.start[0]-boss.x,self.start[2]-boss.z
+                distance=max((dx*dx+dz*dz)**.5,1.)
+            self.game.set_player_position(boss.x+4*dx/distance,boss.y+.15,boss.z+4*dz/distance)
+            time.sleep(.15)
             self._face(boss.x,boss.z,step_s=.25)
             self.pad.press('guard')
             self.pad.tap('lock_on'); time.sleep(.35)
         cur=self._read()
         if not cur[0] or not cur[1] or not cur[2]:
             self.need_restart=True
-            raise RuntimeError('Reset lock-on verification failed')
+            raise RuntimeError(f'Reset lock-on verification failed: player={cur[0]}, boss={cur[1]}, target={self.game.target_handle()}')
         self.guardian.outcome=None
         self.guardian.life_events=0
         self.guardian.break_armed=True
@@ -264,6 +284,10 @@ class TutorialGenichiroEnv(SoldierEnv):
         self.t_track,self.o_track=_Track(),_Track()
         self.ep_return,self.ep_start=0.,time.time()
         self.prev=cur; self.t_next=time.perf_counter()+self.dt
+        self.evasion_run=0
+        self.action_counts=[0]*10
+        self.locked_steps=self.engaged_steps=0
+        self.combat_totals=dict(dealt_hp=0.,dealt_post=0.,took_hp=0.)
         return self._obs(cur),dict(target=BOSS_HANDLE,practice_only=True)
 
     def step(self,action):
@@ -276,6 +300,8 @@ class TutorialGenichiroEnv(SoldierEnv):
             self.pad.tap('lock_on')
         if not before: self._apply(int(action))
         self.last_action=int(action)
+        self.action_counts[int(action)]+=1
+        self.evasion_run=self.evasion_run+1 if int(action) in (4,9) else 0
         while (remaining:=self.t_next-time.perf_counter())>0: time.sleep(min(remaining,.002))
         late=time.perf_counter()-self.t_next
         self.t_next=time.perf_counter()+self.dt; self.steps+=1
@@ -290,12 +316,12 @@ class TutorialGenichiroEnv(SoldierEnv):
             print(f'[tutorial] simulated life 1 taken in episode {self.episode}',flush=True)
         if me and tg and self.prev[0] and self.prev[1]:
             pm,pt=self.prev[:2]
-            components=dict(dealt_post=max(0,pt.posture-tg.posture)/tg.posture_max,
-                            dealt_hp=max(0,pt.hp-tg.hp)/tg.hp_max,
-                            took_hp=max(0,pm.hp-me.hp)/me.hp_max,
-                            took_post=max(0,pm.posture-me.posture)/me.posture_max)
+            shaped,components=combat_reward(pm,pt,me,tg,int(action),self.evasion_run)
             info.update(components,boss_action=tg.action_id)
-            reward+=2*components['dealt_post']+2*components['dealt_hp']-2*components['took_hp']-.5*components['took_post']
+            reward+=shaped+.002
+            self.locked_steps+=int(cur[2])
+            self.engaged_steps+=int(components['distance']<=5)
+            for key in self.combat_totals:self.combat_totals[key]+=components[key]
         if not me or me.dead or outcome in ('died','lost_player','lost_target') or not tg:
             outcome='died'; reward-=5; term=True; self.need_restart=True
         elif outcome=='monitor_error': raise RuntimeError(self.guardian.error)
@@ -306,13 +332,15 @@ class TutorialGenichiroEnv(SoldierEnv):
         elif outcome=='hp_safety_reset': trunc=True
         elif self.steps>=self.max_steps: outcome='timeout'; reward-=5; trunc=True
         elif me.y<min(self.start[1],self.home[1])-5 or _dist(me,self.zone)>self.leash:
-            outcome='left_zone'; trunc=True
+            outcome='left_zone'; reward-=5; trunc=True
         self.ep_return+=reward
         self.prev=cur
         if term or trunc:
             self.guardian.protected=True; self.pad.release_all(); self._pause(True)
             info.update(result=outcome,episode=self.episode,ep_return=self.ep_return,ep_steps=self.steps,
                         ep_seconds=time.time()-self.ep_start,lives_taken=self.guardian.life_events,recoveries=self.recoveries)
+            info.update(action_counts=self.action_counts,lock_fraction=self.locked_steps/max(1,self.steps),
+                        engaged_fraction=self.engaged_steps/max(1,self.steps),combat_totals=self.combat_totals)
             if self.on_episode_end: self.on_episode_end(info)
         return self._obs(cur),float(reward),term,trunc,info
 

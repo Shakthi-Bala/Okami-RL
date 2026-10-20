@@ -5,6 +5,7 @@ Stop gracefully by creating runs/<run>/STOP. Resumes from runs/<run>/latest.zip 
 """
 import argparse
 import csv
+import json
 import queue
 import statistics
 import sys
@@ -72,11 +73,14 @@ class Tracker:
         self.summary_seconds = summary_minutes*60
         self.practice = target == "genichiro_tutorial"
         self.practice_lives = 1
+        self.last_media=time.time()
 
     def on_episode_end(self, info: dict) -> None:
         row = [f"{time.time():.0f}", info["episode"], info["result"], f"{info['ep_return']:.3f}", info["ep_steps"],
                f"{info['ep_seconds']:.1f}", hex(info["target"] or 0), self.timesteps, info.get("lives_taken", "")]
         self.w.writerow(row); self.f.flush(); self.rows.append([str(x) for x in row])
+        with (self.dir/'episodes_detail.jsonl').open('a') as detail:
+            detail.write(json.dumps(info)+'\n')
         self.recent.append(info["result"])
         n = len(self.rows)
         if info["result"] == "win":
@@ -90,8 +94,9 @@ class Tracker:
             print(f"[summary] ep {n} | steps {self.timesteps} | win rate (last {len(self.recent)}) {wr:.0%} | "
                   f"mean return {statistics.mean(rets):+.2f} | wins total {self.wins}"
                   + (f" | mean lives taken {statistics.mean(lives):.2f}" if lives else ""), flush=True)
-            if n == 10 or n % 100 == 0:
-                threading.Thread(target=self._post_sample, args=(info.copy(), n), daemon=True).start()
+        if n==3 or n%100==0 or time.time()-self.last_media>=20*60:
+            self.last_media=time.time()
+            threading.Thread(target=self._post_sample,args=(info.copy(),n),daemon=True).start()
         if time.time() - self.last_summary > self.summary_seconds:
             self.last_summary = time.time()
             threading.Thread(target=self._post_summary, daemon=True).start()
@@ -197,6 +202,10 @@ def main() -> None:
     ap.add_argument("--loss-hp-fraction",type=float,default=.7)
     ap.add_argument("--video-width",type=int,default=480)
     ap.add_argument("--video-fps",type=int,default=15)
+    ap.add_argument('--init-checkpoint',type=Path)
+    ap.add_argument('--gamma',type=float,default=.98)
+    ap.add_argument('--ent-coef',type=float,default=.01)
+    ap.add_argument('--learning-rate',type=float,default=3e-4)
     args = ap.parse_args()
     run_dir = ROOT / "runs" / args.run
     (run_dir / "checkpoints").mkdir(parents=True, exist_ok=True)
@@ -214,15 +223,17 @@ def main() -> None:
         recorder.close()
         raise
     latest = run_dir / "latest.zip"
-    if not latest.exists() and args.init_from:
-        model = PPO.load(ROOT / "runs" / args.init_from / "latest.zip", env=env, device="cpu", n_steps=args.n_steps)
-        print(f"[train] warm-started from run {args.init_from} ({model.num_timesteps} steps)", flush=True)
+    training_options=dict(n_steps=args.n_steps,gamma=args.gamma,ent_coef=args.ent_coef,learning_rate=args.learning_rate)
+    if not latest.exists() and (args.init_checkpoint or args.init_from):
+        initial=args.init_checkpoint or ROOT/'runs'/args.init_from/'latest.zip'
+        model = PPO.load(initial,env=env,device='cpu',**training_options)
+        print(f"[train] warm-started from {initial} ({model.num_timesteps} source steps)",flush=True)
     elif latest.exists():
-        model = PPO.load(latest, env=env, device="cpu", n_steps=args.n_steps)
+        model = PPO.load(latest, env=env, device="cpu", **training_options)
         print(f"[train] resumed from {latest} at {model.num_timesteps} steps", flush=True)
     else:
-        model = PPO("MlpPolicy", env, n_steps=args.n_steps, batch_size=128, n_epochs=10, gamma=0.98, gae_lambda=0.95,
-                    ent_coef=0.01, learning_rate=3e-4, policy_kwargs=dict(net_arch=[128, 128]), device="cpu",
+        model = PPO("MlpPolicy", env, n_steps=args.n_steps, batch_size=128, n_epochs=10, gamma=args.gamma, gae_lambda=0.95,
+                    ent_coef=args.ent_coef, learning_rate=args.learning_rate, policy_kwargs=dict(net_arch=[128, 128]), device="cpu",
                     verbose=0)
     safe_notify(f"🚀 **Training initializing**: PPO vs `{args.target}`, run `{args.run}`, up to {args.hours:g} h. "
                 f"GIFs: first 10 milestones and every 25th; MP4: first 3 and every 25th. Charts every {args.summary_minutes:g} min."
