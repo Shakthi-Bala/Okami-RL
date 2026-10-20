@@ -58,6 +58,8 @@ class TutorialGuard:
         self.lives=lives
         self.life_events=0
         self.loss_hp_fraction=loss_hp_fraction
+        self.break_armed=True
+        self.rearm_since=None
         self.stop_event=threading.Event()
         self.thread=threading.Thread(target=self._loop,daemon=True)
         self.thread.start()
@@ -83,15 +85,22 @@ class TutorialGuard:
                     continue
                 now=time.monotonic()
                 if not self.protected and now>=self.grace_until:
-                    if boss.posture<=0:
+                    if not self.break_armed:
+                        if boss.posture>=.9*boss.posture_max:
+                            self.rearm_since=self.rearm_since or now
+                            if now-self.rearm_since>=.5:self.break_armed=True
+                        else:self.rearm_since=None
+                    if self.break_armed and boss.posture<=0:
                         self.life_events+=1
                         self.grace_until=now+4
+                        self.break_armed=False
+                        self.rearm_since=None
                         if self.life_events>=self.lives:
                             self.outcome='win'; self.protected=True
                         self.game.set_hp_posture(self.game.find_chr(BOSS_HANDLE),boss.hp_max,boss.posture_max)
                     elif boss.hp<=.15*boss.hp_max:
                         self.outcome='hp_safety_reset'; self.protected=True; self.grace_until=now+4
-                if self.protected or now<self.grace_until:
+                if self.protected or now<self.grace_until or not self.break_armed:
                     self.game.set_hp_posture(self.game.find_chr(BOSS_HANDLE),boss.hp_max,boss.posture_max)
         except Exception as exc:
             self.outcome='monitor_error'
@@ -247,6 +256,8 @@ class TutorialGenichiroEnv(SoldierEnv):
             raise RuntimeError('Reset lock-on verification failed')
         self.guardian.outcome=None
         self.guardian.life_events=0
+        self.guardian.break_armed=True
+        self.guardian.rearm_since=None
         self.guardian.protected=False
         self.episode+=1; self.verified_resets+=1
         self.life,self.steps,self.last_action=1,0,0

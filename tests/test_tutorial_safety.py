@@ -57,6 +57,14 @@ class SafetyTests(unittest.TestCase):
         self.assertEqual(self.fake.player.hp,250)
         self.assertEqual(self.fake.boss.posture,660)
         self.guard.grace_until=time.monotonic()-1
+        # A lingering stagger must not count as taking the second life.
+        self.fake.boss=dataclasses.replace(self.fake.boss,posture=0)
+        time.sleep(.025)
+        self.assertEqual(self.guard.life_events,1)
+        self.assertIsNone(self.guard.outcome)
+        until=time.monotonic()+1
+        while not self.guard.break_armed and time.monotonic()<until:time.sleep(.005)
+        self.assertTrue(self.guard.break_armed)
         self.fake.boss=dataclasses.replace(self.fake.boss,posture=0)
         self.wait()
         self.assertEqual(self.guard.outcome,'win')
