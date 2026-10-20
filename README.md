@@ -48,6 +48,37 @@ with a 4 s grace period (his real recovery time). Breaking life 2 is the win (+5
 the frozen policy fought with no emulation. One scripted rule was added, pressing attack while his
 posture is broken, because training never let the agent take a deathblow.
 
+### Genichiro Ashina: transfer-learning experiment
+
+The next target is the **opening Ashina Reservoir encounter**, before the prosthetic arm.
+The Yamauchi policy was used to initialize a new PPO run against Genichiro, using the same
+48 memory features and 10 controller actions.
+
+<p align="center">
+  <img src="docs/media/genichiro_training.gif" width="560" alt="PPO training against tutorial Genichiro, showing close-range combat and sword impacts; this is a training sample, not a victory">
+  <br>
+  <sub><b>Genichiro training footage</b>, sampled from episode 100. This attempt ended in an early-loss reset.<br>
+  Original 8-second clip: <a href="docs/media/genichiro_training.mp4">genichiro_training.mp4</a></sub>
+</p>
+
+| Measure | Recorded result |
+|---|---|
+| Unattended session | Six-hour budget completed |
+| Saved totals, including setup trials | **119,530 policy steps**, **928 completed episodes** |
+| First-posture-break practice | **0 posture breaks**; a full two-life victory has not been demonstrated |
+| Mean episode duration, first / last 100 | **9.7 s / 22.5 s**; longer episodes alone do not establish better combat skill |
+
+This experiment extends the system to a new boss and exposes its current bottleneck:
+**lock-on failures during resets caused repeated game reloads**. Preparation refills HP/posture;
+practice episodes stop after substantial player damage or the first posture break. Those conditions
+are different from a real two-life fight. The [session report](docs/training_sessions/20261019_140520_genichiro.md)
+records the outcome.
+
+A separate [full-fight evaluator](scripts/evaluate_tutorial_fight.py) is prepared for live validation.
+It freezes the policy, stops the training protection thread, switches process memory to read-only
+for combat, and records the entire attempt. Both actual deathblows must be confirmed in footage
+before reporting a full win. Reliable resets and successful two-life evaluation remain open work.
+
 ### Learning progression
 
 | Stage | Opponent | Result |
@@ -93,7 +124,8 @@ flowchart LR
   virtual controller at a fixed 10 Hz (step timing late p50 **0.3 ms**, max 1.9 ms).
 - **Reward:** damage dealt minus damage taken (HP and posture deltas only, so natural posture
   regeneration is never rewarded), plus win/loss bonuses.
-- **Resets:** HP/posture restore plus teleport by memory write. No deaths or loading screens between episodes.
+- **Resets:** soldiers and Yamauchi use HP/posture restoration and teleportation between episodes.
+  Tutorial Genichiro adds verified save restoration and game relaunch when memory resets fail or the story advances.
 
 ### Reverse-engineering highlights
 
@@ -110,7 +142,7 @@ Full details in [docs/memory_map.md](docs/memory_map.md).
   bot with enemy memory over 3,584 frames.
 - **Posture counts down in memory**, the opposite of the on-screen bar.
 
-### Engineering challenges solved
+### Engineering challenges
 
 - **Lock-on snaps the camera behind the player** when no target is in view, undoing camera sweeps. The env
   measures camera-relative movement from position deltas and turns the player toward the boss first.
@@ -130,7 +162,8 @@ Full details in [docs/memory_map.md](docs/memory_map.md).
 
 ## Quick start
 
-**Full runbook and a record of everything we tried:** [INFO.md](INFO.md)
+Setup references: [controller and driver](docs/input.md), [memory interface](docs/memory_map.md),
+and [research roadmap](docs/roadmap.md).
 
 Requirements: Windows 10/11, *Sekiro* on Steam at **v1.06** ([hash](docs/game_version.md)), Python 3.10+ (tested on 3.13).
 
@@ -143,6 +176,19 @@ python scripts/train_ppo.py --target yamauchi --max-seconds 90 --run my_run   # 
 python scripts/evaluate.py --run my_run --target yamauchi --episodes 30        # frozen-policy evaluation
 python scripts/defeat_boss.py --run my_run --target yamauchi                   # real fight + video (permanent kill!)
 ```
+
+The tutorial Genichiro tools require a verified local pre-fight save and a trained model checkpoint;
+personal saves and model weights are excluded from this repository. With those configured locally:
+
+```bash
+python scripts/evaluate_tutorial_fight.py --attempts 3 --fight-seconds 180
+python -m unittest discover -s tests -v   # offline guard and evaluation checks; does not launch the game
+```
+
+The full-fight evaluator uses policy actions only by default. Its optional `--deathblow-assist`
+adds a scripted deathblow button press and labels the evaluation as assisted. Reports and complete
+recordings are written under `recordings/genichiro_eval_*`; the pre-fight save is restored between
+attempts and during normal cleanup. This evaluation path has passed offline checks and still needs live validation.
 
 ```python
 from sekirogym.game import SekiroMemory
@@ -159,6 +205,8 @@ sekirogym/
   game/memory.py      process memory access, pointer chains, CharacterState, HP/posture/position writes
   input/gamepad.py    virtual Xbox 360 controller with Sekiro bindings
   envs/soldier_env.py Gymnasium duel env (soldiers / heavy / Yamauchi presets), instant memory resets
+  envs/tutorial_env.py opening Genichiro practice, preparation protection, verified save recovery
+  evaluation.py      conservative life-transition evidence; full wins require footage review
   capture/recorder.py rolling screen recorder in its own process; saves win GIFs
   utils/discord.py    progress notifications (charts, GIFs) to a webhook
 scripts/              training, evaluation, real-fight + video, arena-start finder, readouts, recorders
@@ -172,6 +220,9 @@ docs/                 memory map, input setup, pinned game version, full researc
 - [x] Gymnasium env: fixed-rate loop, instant memory resets, isolated boss arena
 - [x] PPO baselines: soldiers (96%), Yamauchi first life (54%), Yamauchi both lives (96%, eval 30/30)
 - [x] **Leader Yamauchi defeated for real** (two deathblows, first attempt, recorded)
+- [x] Opening Genichiro integration, six-hour transfer-learning experiment, recorded progress and session report
+- [ ] Reliable Genichiro reset recovery and live validation of the real two-life evaluator
+- [ ] Verified two-life Genichiro victory
 - [ ] Multi-seed evaluation, randomized starts, deflect-aware reward
 - [ ] Bosses: Lady Butterfly, Genichiro, and beyond; human demonstrations and BC → RL fine-tuning
 

@@ -59,5 +59,8 @@ tools/
 .env
 .deps/
 
+# Local working notebook
+/INFO.md
+
 # Small curated demo videos for the README are allowed
 !docs/media/*.mp4
