@@ -2,6 +2,26 @@
 
 ## Opening Genichiro setup (2026-10-19)
 
+### Full real-fight evaluation (prepare now, run when ready)
+
+`python -u scripts/evaluate_tutorial_fight.py --attempts 3 --fight-seconds 180`
+
+This is a frozen-policy test, not further training. It restores the verified first-life save before
+each attempt. Once preparation finishes, it stops the training protection thread and reopens process
+memory **read-only**: real damage, both actual lives, no early-loss threshold, refills, or simulated lives.
+The default uses policy actions only. `--deathblow-assist` explicitly adds scripted deathblow button
+presses and labels the run as assisted. A button press never counts as a completed deathblow.
+
+Whole-fight MP4s, raw state traces, and `evaluation.json` are saved under `recordings/genichiro_eval_*`.
+The recorder must start before the fight is released. Create `STOP` in that evaluation folder to stop.
+The save is restored with the game closed after each attempt and on normal Python error cleanup.
+Native process termination or power loss can bypass cleanup; the immutable backup remains available.
+Lost actors/cutscenes are inconclusive. HP transitions are only candidate life evidence; review both
+actual deathblows in the video before certifying a full win. This path still needs live validation.
+It does not launch or schedule an evaluation just by being installed.
+
+### First-posture-break practice
+
 The new target `genichiro_tutorial` is the opening Ashina Reservoir encounter, before the prosthetic arm.
 It is separate from rooftop Genichiro. Stage one is **one posture break**, not a full combat victory.
 The controller uses the existing 48 memory features and 10 actions, at 10 Hz; screenshots are not policy inputs.

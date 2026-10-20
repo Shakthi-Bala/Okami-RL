@@ -1,0 +1,32 @@
+"""Conservative fight evidence; memory observations never certify a full victory."""
+from dataclasses import dataclass
+
+
+@dataclass
+class TwoLifeEvidence:
+    phase: int = 1
+    first_depleted_at: float | None = None
+    first_transition_at: float | None = None
+    final_zero_at: float | None = None
+
+    def observe(self, boss, now):
+        if boss is None:
+            self.final_zero_at = None
+            return  # Losing an actor is not evidence of a kill.
+        if self.phase == 1:
+            if boss.hp <= 1:
+                self.first_depleted_at = now
+            elif (self.first_depleted_at is not None
+                  and 0 < now-self.first_depleted_at <= 20
+                  and boss.hp >= .9*boss.hp_max
+                  and boss.posture >= .5*boss.posture_max):
+                self.phase = 2
+                self.first_transition_at = now
+        elif boss.hp == 0:
+            if self.final_zero_at is None:
+                self.final_zero_at = now
+        else:
+            self.final_zero_at = None
+
+    def victory_candidate(self, now):
+        return self.final_zero_at is not None and now-self.final_zero_at >= .5
