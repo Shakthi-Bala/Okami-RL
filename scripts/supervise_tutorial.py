@@ -35,13 +35,15 @@ def kill_tree(pid):
 def metrics(folder):
     rows=[]
     if (folder/'episodes.csv').exists():
-        with (folder/'episodes.csv').open(newline='') as f:rows=list(csv.DictReader(f))
+        # Read complete records even if a worker died before flushing its header.
+        with (folder/'episodes.csv').open(newline='') as f:
+            rows=[r for r in csv.reader(f) if len(r)>=9 and r[0]!='time']
     steps=0
     if (folder/'latest.zip').exists():
         try:
             with zipfile.ZipFile(folder/'latest.zip') as z:steps=json.loads(z.read('data')).get('num_timesteps',0)
         except (OSError,zipfile.BadZipFile,KeyError,ValueError):pass
-    return dict(episodes=len(rows),practice_wins=sum(r['result']=='win' for r in rows),checkpoint_steps=steps)
+    return dict(episodes=len(rows),practice_wins=sum(r[2]=='win' for r in rows),checkpoint_steps=steps)
 def write_report(folder,state):
     relative=Path('docs/training_sessions')/(state['session']+'_genichiro.md')
     report=ROOT/relative;report.parent.mkdir(parents=True,exist_ok=True)

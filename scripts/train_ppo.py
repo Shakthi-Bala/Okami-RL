@@ -57,11 +57,12 @@ class Tracker:
     def __init__(self, run_dir: Path, recorder: RollingRecorder, target: str, summary_minutes=30):
         self.dir, self.rec, self.target = run_dir, recorder, target
         self.csv_path = run_dir / "episodes.csv"
-        new = not self.csv_path.exists()
+        new = not self.csv_path.exists() or self.csv_path.stat().st_size == 0
         self.f = open(self.csv_path, "a", newline="")
         self.w = csv.writer(self.f)
         if new:
             self.w.writerow(["time", "episode", "result", "return", "steps", "seconds", "target", "timesteps", "lives_taken"])
+            self.f.flush()
         self.rows = list(csv.reader(open(self.csv_path)))[1:] if not new else []
         self.recent = deque((r[2] for r in self.rows[-50:]), maxlen=50)
         self.wins = sum(r[2] == "win" for r in self.rows)
