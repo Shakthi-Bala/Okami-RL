@@ -136,6 +136,7 @@ def main():
     ap.add_argument('--run', default='ppo_genichiro_tutorial_v1')
     ap.add_argument('--attempts', type=int, default=3)
     ap.add_argument('--fight-seconds', type=float, default=180)
+    ap.add_argument('--output-dir',type=Path)
     ap.add_argument('--deathblow-assist', action='store_true',
                     help='explicitly add a scripted attack when posture breaks; logged as assistance')
     args = ap.parse_args()
@@ -149,7 +150,7 @@ def main():
     model_path = ROOT/'runs'/args.run/'latest.zip'
     model_hash = hashlib.sha256(model_path.read_bytes()).hexdigest()
     model = PPO.load(model_path, device='cpu')
-    folder = ROOT/'recordings'/('genichiro_eval_'+dt.datetime.now(dt.timezone.utc).strftime('%Y%m%d_%H%M%S'))
+    folder = args.output_dir or ROOT/'recordings'/('genichiro_eval_'+dt.datetime.now(dt.timezone.utc).strftime('%Y%m%d_%H%M%S'))
     folder.mkdir(parents=True)
     report = dict(policy=str(model_path), policy_sha256=model_hash,
                   deterministic=True, training=False, deathblow_assist=args.deathblow_assist,

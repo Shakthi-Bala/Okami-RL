@@ -70,6 +70,7 @@ class Tracker:
         self.last_summary = time.time()
         self.summary_seconds = summary_minutes*60
         self.practice = target == "genichiro_tutorial"
+        self.practice_lives = 1
 
     def on_episode_end(self, info: dict) -> None:
         row = [f"{time.time():.0f}", info["episode"], info["result"], f"{info['ep_return']:.3f}", info["ep_steps"],
@@ -95,7 +96,7 @@ class Tracker:
             threading.Thread(target=self._post_summary, daemon=True).start()
 
     def _post_win(self, k: int, info: dict) -> None:
-        label = "practice posture break" if self.practice else "win"
+        label = f"simulated {self.practice_lives}-life practice win" if self.practice else "win"
         clips = []
         if k <= 3 or k % 25 == 0:
             video = self.rec.save_mp4(self.dir / "wins" / f"win_{k:05d}.mp4")
@@ -161,13 +162,13 @@ class Hooks(BaseCallback):
             print("[train] LIVE policy steps are running", flush=True)
             threading.Thread(target=safe_notify, args=(
                 f"PPO policy stepping is now active against `{self.env.target_name}`. "
-                + ("First-stage posture-break practice with normal HP, memory resets and checkpoint recovery; no full-win claims."
+                + (f"Simulated {self.env.lives}-life practice with normal HP and checkpoint recovery; no real full-win claims."
                    if self.env.target_name == "genichiro_tutorial" else ""),), daemon=True).start()
         if self.num_timesteps - self.last_ckpt >= 5000:
             self.last_ckpt = self.num_timesteps
             self.model.save(self.dir / "latest.zip")
             self.model.save(self.dir / "checkpoints" / f"step_{self.num_timesteps}.zip")
-        if (self.dir / "STOP").exists() or time.time() > self.deadline:
+        if (self.dir / "STOP").exists() or (self.dir/'PAUSE_FOR_EVAL').exists() or time.time() > self.deadline:
             print("[train] stop requested / time limit reached", flush=True)
             return False
         return True
@@ -191,16 +192,22 @@ def main() -> None:
     ap.add_argument("--n-steps", type=int, default=1024)
     ap.add_argument("--summary-minutes", type=float, default=30)
     ap.add_argument("--audio", action="store_true", help="optional system-output audio in MP4 clips")
+    ap.add_argument("--practice-lives", type=int, choices=(1,2), default=1)
+    ap.add_argument("--loss-hp-fraction",type=float,default=.7)
+    ap.add_argument("--video-width",type=int,default=480)
+    ap.add_argument("--video-fps",type=int,default=15)
     args = ap.parse_args()
     run_dir = ROOT / "runs" / args.run
     (run_dir / "checkpoints").mkdir(parents=True, exist_ok=True)
 
-    recorder = RollingRecorder(seconds=8.0, fps=15, width=480,
+    recorder = RollingRecorder(seconds=8.0, fps=args.video_fps, width=args.video_width,
                                audio_dir=run_dir/"audio" if args.audio else None)
     tracker = Tracker(run_dir, recorder, args.target, args.summary_minutes)
+    tracker.practice_lives=args.practice_lives
     env_class = TutorialGenichiroEnv if args.target == "genichiro_tutorial" else SoldierEnv
     try:
-        env = env_class(target=args.target, max_seconds=args.max_seconds, on_episode_end=tracker.on_episode_end)
+        tutorial_options=dict(practice_lives=args.practice_lives,loss_hp_fraction=args.loss_hp_fraction) if tracker.practice else {}
+        env = env_class(target=args.target, max_seconds=args.max_seconds, on_episode_end=tracker.on_episode_end,**tutorial_options)
         env.episode = len(tracker.rows)
     except Exception:
         recorder.close()
@@ -218,7 +225,7 @@ def main() -> None:
                     verbose=0)
     safe_notify(f"🚀 **Training initializing**: PPO vs `{args.target}`, run `{args.run}`, up to {args.hours:g} h. "
                 f"GIFs: first 10 milestones and every 25th; MP4: first 3 and every 25th. Charts every {args.summary_minutes:g} min."
-                + (" Tutorial first-stage PRACTICE only; no full combat victories." if tracker.practice else ""))
+                + (f" Tutorial simulated {args.practice_lives}-life PRACTICE only; no real full combat victories." if tracker.practice else ""))
     hooks = Hooks(env, tracker, run_dir, time.time() + args.hours * 3600)
     try:
         model.learn(total_timesteps=10_000_000, callback=hooks, reset_num_timesteps=not latest.exists())

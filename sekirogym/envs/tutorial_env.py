@@ -1,6 +1,6 @@
 """Memory-driven opening Genichiro practice with automated checkpoint recovery.
 
-Practice wins mean one posture break, not a completed two-deathblow victory.
+Practice wins mean the configured number of simulated posture breaks, not real deathblows.
 No invulnerability or maximum-HP changes are used. Story exits restore the save.
 """
 from __future__ import annotations
@@ -49,12 +49,15 @@ def restore_checkpoint():
 
 class TutorialGuard:
     """Continuous memory monitor. Death triggers recovery rather than unsafe revival."""
-    def __init__(self, game, boss_address):
+    def __init__(self, game, boss_address, lives=1, loss_hp_fraction=.7):
         self.game=SekiroMemory(pid=game.mem.pid,writable=True)
         if boss_address: self.game._chr_cache[BOSS_HANDLE]=boss_address
         self.protected=True
         self.outcome=None
         self.grace_until=0.
+        self.lives=lives
+        self.life_events=0
+        self.loss_hp_fraction=loss_hp_fraction
         self.stop_event=threading.Event()
         self.thread=threading.Thread(target=self._loop,daemon=True)
         self.thread.start()
@@ -71,7 +74,7 @@ class TutorialGuard:
                     continue
                 if self.protected:
                     self.game.set_hp_posture(self.game.player_ins(),me.hp_max,me.posture_max)
-                elif me.hp<=.7*me.hp_max:
+                elif me.hp<=self.loss_hp_fraction*me.hp_max:
                     self.outcome='loss'; self.protected=True
                     self.game.set_hp_posture(self.game.player_ins(),me.hp_max,me.posture_max)
                 boss=self.game.read_chr_by_handle(BOSS_HANDLE)
@@ -81,10 +84,14 @@ class TutorialGuard:
                 now=time.monotonic()
                 if not self.protected and now>=self.grace_until:
                     if boss.posture<=0:
-                        self.outcome='win'; self.protected=True; self.grace_until=now+4
+                        self.life_events+=1
+                        self.grace_until=now+4
+                        if self.life_events>=self.lives:
+                            self.outcome='win'; self.protected=True
+                        self.game.set_hp_posture(self.game.find_chr(BOSS_HANDLE),boss.hp_max,boss.posture_max)
                     elif boss.hp<=.15*boss.hp_max:
                         self.outcome='hp_safety_reset'; self.protected=True; self.grace_until=now+4
-                if self.protected:
+                if self.protected or now<self.grace_until:
                     self.game.set_hp_posture(self.game.find_chr(BOSS_HANDLE),boss.hp_max,boss.posture_max)
         except Exception as exc:
             self.outcome='monitor_error'
@@ -95,7 +102,7 @@ class TutorialGuard:
 
 
 class TutorialGenichiroEnv(SoldierEnv):
-    def __init__(self,target='genichiro_tutorial',**kwargs):
+    def __init__(self,target='genichiro_tutorial',practice_lives=1,**kwargs):
         if not CHECKPOINT.exists() or hashlib.sha256(CHECKPOINT.read_bytes()).hexdigest()!=CHECKPOINT_HASH:
             raise RuntimeError('Verified pre-fight checkpoint required')
         if not find_pid(): subprocess.Popen([str(GAME_EXE)],cwd=GAME_EXE.parent)
@@ -104,6 +111,8 @@ class TutorialGenichiroEnv(SoldierEnv):
         kwargs.setdefault('loss_hp_fraction',.7)
         kwargs.setdefault('win_hp_fraction',1.)
         super().__init__(target=target,**kwargs)
+        if practice_lives not in (1,2): raise ValueError('Practice lives must be 1 or 2')
+        self.lives=practice_lives
         self.guardian=None
         self.menu_paused=False
         self.combat_ready=False
@@ -154,7 +163,7 @@ class TutorialGenichiroEnv(SoldierEnv):
             self.game.set_hp_posture(self.game.player_ins(),me.hp_max,me.posture_max)
             if self.guardian is None:
                 boss_ins=self.game.find_chr(BOSS_HANDLE)
-                self.guardian=TutorialGuard(self.game,boss_ins)
+                self.guardian=TutorialGuard(self.game,boss_ins,self.lives,self.loss_hp_fraction)
             self.pad.press('guard')
             if not teleported or (me.x>-365 and me.action_id not in (700510,700511)):
                 self.game.set_player_position(-372.168,-46.284,184.530)
@@ -171,7 +180,10 @@ class TutorialGenichiroEnv(SoldierEnv):
                     self.target_ins=self.game.find_chr(BOSS_HANDLE)
                     self.combat_ready=True
                     self.menu_paused=False
-                    self.start=(me.x,me.y+.03,me.z)
+                    # Start well within lock range rather than on its outer edge.
+                    dx,dz=me.x-boss.x,me.z-boss.z
+                    distance=max((dx*dx+dz*dz)**.5,1.)
+                    self.start=(boss.x+4*dx/distance,boss.y+.15,boss.z+4*dz/distance)
                     self.home=(boss.x,boss.y,boss.z)
                     self.zone=_P(*self.home)
                     CALIBRATION.parent.mkdir(parents=True,exist_ok=True)
@@ -234,6 +246,7 @@ class TutorialGenichiroEnv(SoldierEnv):
             self.need_restart=True
             raise RuntimeError('Reset lock-on verification failed')
         self.guardian.outcome=None
+        self.guardian.life_events=0
         self.guardian.protected=False
         self.episode+=1; self.verified_resets+=1
         self.life,self.steps,self.last_action=1,0,0
@@ -248,6 +261,8 @@ class TutorialGenichiroEnv(SoldierEnv):
             self._pause(False); self.prev=self._read(); self.t_next=time.perf_counter()+self.dt
         self.guardian.protected=False
         before=self.guardian.outcome
+        if not before and self.game.target_handle()!=BOSS_HANDLE and self.steps%10==0:
+            self.pad.tap('lock_on')
         if not before: self._apply(int(action))
         self.last_action=int(action)
         while (remaining:=self.t_next-time.perf_counter())>0: time.sleep(min(remaining,.002))
@@ -257,6 +272,11 @@ class TutorialGenichiroEnv(SoldierEnv):
         outcome=self.guardian.outcome
         info=dict(target=BOSS_HANDLE,late_s=late,practice_only=True)
         reward=-.002; term=trunc=False
+        observed_life=min(self.guardian.life_events+1,self.lives)
+        if observed_life>self.life:
+            reward+=3.
+            self.life=observed_life
+            print(f'[tutorial] simulated life 1 taken in episode {self.episode}',flush=True)
         if me and tg and self.prev[0] and self.prev[1]:
             pm,pt=self.prev[:2]
             components=dict(dealt_post=max(0,pt.posture-tg.posture)/tg.posture_max,
@@ -268,12 +288,12 @@ class TutorialGenichiroEnv(SoldierEnv):
         if not me or me.dead or outcome in ('died','lost_player','lost_target') or not tg:
             outcome='died'; reward-=5; term=True; self.need_restart=True
         elif outcome=='monitor_error': raise RuntimeError(self.guardian.error)
-        elif outcome=='loss' or me.hp<=.7*me.hp_max:
+        elif outcome=='loss' or me.hp<=self.loss_hp_fraction*me.hp_max:
             outcome='loss'; reward-=5; term=True
-        elif outcome=='win' or tg.posture<=0:
+        elif outcome=='win':
             outcome='win'; reward+=5; term=True
         elif outcome=='hp_safety_reset': trunc=True
-        elif self.steps>=self.max_steps: outcome='timeout'; trunc=True
+        elif self.steps>=self.max_steps: outcome='timeout'; reward-=5; trunc=True
         elif me.y<min(self.start[1],self.home[1])-5 or _dist(me,self.zone)>self.leash:
             outcome='left_zone'; trunc=True
         self.ep_return+=reward
@@ -281,7 +301,7 @@ class TutorialGenichiroEnv(SoldierEnv):
         if term or trunc:
             self.guardian.protected=True; self.pad.release_all(); self._pause(True)
             info.update(result=outcome,episode=self.episode,ep_return=self.ep_return,ep_steps=self.steps,
-                        ep_seconds=time.time()-self.ep_start,lives_taken=int(outcome=='win'),recoveries=self.recoveries)
+                        ep_seconds=time.time()-self.ep_start,lives_taken=self.guardian.life_events,recoveries=self.recoveries)
             if self.on_episode_end: self.on_episode_end(info)
         return self._obs(cur),float(reward),term,trunc,info
 

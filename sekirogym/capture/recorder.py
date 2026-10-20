@@ -73,7 +73,14 @@ def _capture_loop(cmds: mp.Queue, results: mp.Queue, seconds: float, fps: int, w
                     if kind == "mp4":
                         _encode_mp4(fs, fps, Path(path), audio_path)
                     else:
-                        _encode_gif(fs, fps, Path(path), caption)
+                        # Discord GIFs stay compact while MP4 capture can be 720p.
+                        stride=max(1,(fps+11)//12)
+                        gif_frames=[]
+                        for frame in fs[-4*fps::stride]:
+                            if frame.shape[1]>480:
+                                frame=cv2.resize(frame,(480,int(frame.shape[0]*480/frame.shape[1])))
+                            gif_frames.append(frame)
+                        _encode_gif(gif_frames,max(1,fps//stride),Path(path),caption)
                     results.put(path)
                 else:
                     results.put(None)
@@ -89,6 +96,7 @@ def _capture_loop(cmds: mp.Queue, results: mp.Queue, seconds: float, fps: int, w
             frame = cam.grab(region=region, new_frame_only=False)
             if frame is not None:
                 h = int(frame.shape[0] * width / frame.shape[1])
+                h -= h % 2
                 frames.append(cv2.resize(frame, (width, h), interpolation=cv2.INTER_AREA))
         except Exception:
             cam = None

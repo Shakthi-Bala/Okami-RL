@@ -45,4 +45,28 @@ class SafetyTests(unittest.TestCase):
     def test_missing_player_requires_recovery(self):
         self.fake.player=None
         self.wait();self.assertEqual(self.guard.outcome,'lost_player')
+    def test_two_life_practice_preserves_player_damage_on_first_break(self):
+        self.guard.lives=2
+        self.fake.player=dataclasses.replace(self.fake.player,hp=250)
+        self.fake.boss=dataclasses.replace(self.fake.boss,posture=0)
+        until=time.monotonic()+1
+        while self.guard.life_events<1 and time.monotonic()<until:time.sleep(.005)
+        self.assertEqual(self.guard.life_events,1)
+        self.assertIsNone(self.guard.outcome)
+        self.assertFalse(self.guard.protected)
+        self.assertEqual(self.fake.player.hp,250)
+        self.assertEqual(self.fake.boss.posture,660)
+        self.guard.grace_until=time.monotonic()-1
+        self.fake.boss=dataclasses.replace(self.fake.boss,posture=0)
+        self.wait()
+        self.assertEqual(self.guard.outcome,'win')
+        self.assertEqual(self.guard.life_events,2)
+    def test_configurable_loss_threshold(self):
+        self.guard.loss_hp_fraction=.35
+        self.fake.player=dataclasses.replace(self.fake.player,hp=200)
+        time.sleep(.025)
+        self.assertIsNone(self.guard.outcome)
+        self.fake.player=dataclasses.replace(self.fake.player,hp=100)
+        self.wait()
+        self.assertEqual(self.guard.outcome,'loss')
 if __name__=='__main__':unittest.main()
