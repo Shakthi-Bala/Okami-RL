@@ -12,6 +12,27 @@ def boss(hp=1598, posture=660):
 
 
 class EvidenceTests(unittest.TestCase):
+    def test_after_file_restore_next_attempt_rebuilds_protected_session(self):
+        from scripts.evaluate_tutorial_fight import restore_attempt_checkpoint
+        from sekirogym.envs.tutorial_env import TutorialGenichiroEnv
+        from unittest.mock import Mock
+        env=TutorialGenichiroEnv.__new__(TutorialGenichiroEnv)
+        env.guardian=None  # fight() deliberately removed it
+        env.combat_ready=True
+        env.need_restart=False
+        env.menu_paused=True
+        env.game=SimpleNamespace(close=Mock())
+        restore=Mock()
+        restore_attempt_checkpoint(env,restore)
+        env.game.close.assert_called_once()
+        restore.assert_called_once()
+        self.assertFalse(env.combat_ready)
+        self.assertFalse(env.menu_paused)
+        env._new_session=Mock(side_effect=RuntimeError('new session requested'))
+        with self.assertRaisesRegex(RuntimeError,'new session requested'):
+            env._reset_once()
+        env._new_session.assert_called_once()
+
     def test_posture_break_and_regeneration_are_not_a_life(self):
         e=TwoLifeEvidence()
         e.observe(boss(posture=0),0)

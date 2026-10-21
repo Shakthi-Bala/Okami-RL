@@ -30,12 +30,27 @@ def stop_capture(process, stop):
         process.wait(timeout=5)
 
 
+def restore_attempt_checkpoint(env, restore):
+    """Invalidate preparation state after a real fight replaced its memory handle."""
+    if env.guardian:
+        env.guardian.close()
+        env.guardian = None
+    # Combat stopped the guardian and switched memory to read-only. A file
+    # restore must force _new_session() on the next reset, even when an earlier
+    # attempt left combat_ready=True. Otherwise reset dereferences a None guard.
+    env.need_restart = True
+    env.combat_ready = False
+    env.menu_paused = False
+    env.game.close()
+    restore()
+
+
 def fight(env, model, folder, seconds, assisted):
     from sekirogym.game import SekiroMemory
     from sekirogym.envs.soldier_env import _Track
 
-    # A file restore starts every attempt at the actual first life. Never use
-    # TutorialGenichiroEnv.reset()/step(): those implement first-break practice.
+    # reset() prepares protected first-life combat. Only the loop below runs
+    # the fight; never call the practice step() after protection is removed.
     env.reset()
     env.guardian.protected=True
     env._pause(True)
@@ -187,10 +202,7 @@ def main():
                 row = dict(result='evaluation_error', error=f'{type(exc).__name__}: {exc}', verified_full_win=False)
             finally:
                 # Stop the protection thread before closing/replacing the game.
-                if env.guardian:
-                    env.guardian.close()
-                    env.guardian = None
-                restore_checkpoint()
+                restore_attempt_checkpoint(env, restore_checkpoint)
                 report['checkpoint_restored'] = True
             report['attempts'].append(row)
             (folder/'evaluation.json').write_text(json.dumps(report,indent=2))
