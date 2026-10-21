@@ -29,6 +29,7 @@ from sekirogym.envs import SoldierEnv  # noqa: E402
 from sekirogym.envs.tutorial_env import TutorialGenichiroEnv  # noqa: E402
 from sekirogym.envs.soldier_env import ACTION_VOCAB
 from sekirogym.policy_transfer import adapt_action_vocabulary
+from sekirogym.training_health import optimization_record, practice_milestone
 from sekirogym.utils import notify  # noqa: E402
 
 
@@ -161,9 +162,21 @@ class Hooks(BaseCallback):
         self.env, self.tracker, self.dir, self.deadline = env, tracker, run_dir, deadline
         self.last_ckpt = 0
         self.started = False
+        self.pending_milestone = None
+        self.milestone_path = self.dir / 'milestone_policy.json'
+        try:
+            self.most_lives = int(json.loads(self.milestone_path.read_text())['lives_taken'])
+        except (OSError, ValueError, KeyError):
+            self.most_lives = 0
 
     def _on_step(self) -> bool:
         self.tracker.timesteps = self.num_timesteps
+        if self.env.target_name == 'genichiro_tutorial':
+            for info in self.locals.get('infos', []):
+                evidence = practice_milestone(info, self.most_lives, self.env.lives)
+                if evidence:
+                    self.pending_milestone = evidence
+                    self.most_lives = evidence['lives_taken']
         if not self.started:
             self.started = True
             self.tracker.rec._ensure_alive()
@@ -183,10 +196,27 @@ class Hooks(BaseCallback):
 
     def _on_rollout_end(self) -> None:
         self.env.pause()  # hold guard while PPO updates
+        if self.pending_milestone:
+            # The behavior policy is still unchanged here. Save before PPO's
+            # update, with the game paused, so later updates cannot erase it.
+            evidence = dict(self.pending_milestone, policy_timesteps=self.num_timesteps,
+                            practice_only=True, full_victory_verified=False)
+            checkpoint = self.dir / 'milestones' / f"life_{evidence['lives_taken']}_step_{self.num_timesteps}.zip"
+            checkpoint.parent.mkdir(exist_ok=True)
+            self.model.save(checkpoint)
+            evidence['checkpoint'] = str(checkpoint.relative_to(self.dir))
+            self.milestone_path.write_text(json.dumps(evidence, indent=2))
+            print(f"[train] Preserved simulated-life milestone policy: {checkpoint.name}", flush=True)
+            safe_notify(f"Preserved the policy that reached {evidence['lives_taken']} simulated practice lives. "
+                        "This is a training milestone, not a verified real-fight victory.")
+            self.pending_milestone = None
 
     def _on_rollout_start(self) -> None:
         if self.started and self.num_timesteps:
             self.model.save(self.dir / "latest.zip")
+            record = optimization_record(self.model.logger.name_to_value, self.num_timesteps)
+            with (self.dir / 'optimization.jsonl').open('a') as output:
+                output.write(json.dumps(record, allow_nan=False) + '\n')
             print(f"[train] PPO update complete; checkpoint saved at {self.num_timesteps} steps", flush=True)
 
 
@@ -208,6 +238,8 @@ def main() -> None:
     ap.add_argument('--gamma',type=float,default=.98)
     ap.add_argument('--ent-coef',type=float,default=.01)
     ap.add_argument('--learning-rate',type=float,default=3e-4)
+    ap.add_argument('--target-kl',type=float,default=None,
+                    help='PPO update limit; tutorial default .03, zero disables')
     args = ap.parse_args()
     run_dir = ROOT / "runs" / args.run
     (run_dir / "checkpoints").mkdir(parents=True, exist_ok=True)
@@ -225,7 +257,11 @@ def main() -> None:
         recorder.close()
         raise
     latest = run_dir / "latest.zip"
-    training_options=dict(n_steps=args.n_steps,gamma=args.gamma,ent_coef=args.ent_coef,learning_rate=args.learning_rate)
+    target_kl = args.target_kl if args.target_kl is not None else (.03 if tracker.practice else 0.)
+    if target_kl < 0: raise ValueError('target-kl must be nonnegative')
+    target_kl = target_kl or None
+    training_options=dict(n_steps=args.n_steps,gamma=args.gamma,ent_coef=args.ent_coef,
+                          learning_rate=args.learning_rate,target_kl=target_kl)
     if not latest.exists() and (args.init_checkpoint or args.init_from):
         initial=args.init_checkpoint or ROOT/'runs'/args.init_from/'latest.zip'
         model = PPO.load(initial,env=env,device='cpu',**training_options)
@@ -236,7 +272,10 @@ def main() -> None:
     else:
         model = PPO("MlpPolicy", env, n_steps=args.n_steps, batch_size=128, n_epochs=10, gamma=args.gamma, gae_lambda=0.95,
                     ent_coef=args.ent_coef, learning_rate=args.learning_rate, policy_kwargs=dict(net_arch=[128, 128]), device="cpu",
-                    verbose=0)
+                    target_kl=target_kl, verbose=0)
+    (run_dir/'optimizer_config.json').write_text(json.dumps(dict(training_options, batch_size=model.batch_size,
+                                                              n_epochs=model.n_epochs), indent=2))
+    print(f'[train] PPO target KL: {target_kl}; optimization diagnostics enabled', flush=True)
     safe_notify(f"🚀 **Training initializing**: PPO vs `{args.target}`, run `{args.run}`, up to {args.hours:g} h. "
                 f"GIFs: first 10 milestones and every 25th; MP4: first 3 and every 25th. Charts every {args.summary_minutes:g} min."
                 + (f" Tutorial simulated {args.practice_lives}-life PRACTICE only; no real full combat victories." if tracker.practice else ""))
