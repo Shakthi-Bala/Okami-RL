@@ -5,9 +5,12 @@ No invulnerability or maximum-HP changes are used. Story exits restore the save.
 """
 from __future__ import annotations
 import hashlib
+import ctypes
+import dataclasses
 import json
 import shutil
 import subprocess
+import sys
 import threading
 import time
 from pathlib import Path
@@ -143,8 +146,32 @@ class TutorialGenichiroEnv(SoldierEnv):
 
     def _pause(self,paused):
         if self.combat_ready and self.menu_paused!=paused:
+            if not self._focus():
+                self.pad.release_all()
+                raise RuntimeError('Sekiro could not obtain foreground; no menu input sent')
             self.pad.release_all(); self.pad.tap('start'); time.sleep(.2)
             self.menu_paused=paused
+
+    def _save_setup_diagnostic(self,reason):
+        folder=self.stop_file.parent/'diagnostics'
+        folder.mkdir(parents=True,exist_ok=True)
+        path=folder/f'{time.time_ns()}_{reason}'
+        try:
+            me=self.game.read_player()
+            report=dict(reason=reason,pid=self.game.mem.pid,player=dataclasses.asdict(me) if me else None,
+                        target=self.game.target_handle(),game_foreground=self._focus())
+            try:
+                api=ctypes.WinDLL('xinput1_4')
+                api.XInputGetState.argtypes=[ctypes.c_uint,ctypes.c_void_p]
+                report['connected_controller_slots']=[i for i in range(4) if api.XInputGetState(i,ctypes.create_string_buffer(16))==0]
+            except OSError:pass
+            path.with_suffix('.json').write_text(json.dumps(report,indent=2))
+            subprocess.run([sys.executable,str(ROOT/'scripts/capture_still.py'),str(path.with_suffix('.png'))],
+                           cwd=ROOT,timeout=10,stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL,
+                           creationflags=subprocess.CREATE_NO_WINDOW)
+            print(f'[tutorial] setup diagnostic: {path.name}',flush=True)
+        except Exception as exc:
+            print(f'[tutorial] diagnostic unavailable: {type(exc).__name__}: {exc}',flush=True)
 
     def _new_session(self):
         if self.guardian: self.guardian.close(); self.guardian=None
@@ -155,17 +182,24 @@ class TutorialGenichiroEnv(SoldierEnv):
         self.recoveries+=1
         self.combat_ready=self.menu_paused=False
         deadline=time.monotonic()+240
+        diagnostic_after=time.monotonic()+45
+        diagnostic_saved=False
         last_menu=last_lock=last_skip=last_status=0.
         teleported=False
         aligned=False
         while time.monotonic()<deadline:
             if self.stop_file.exists(): raise RuntimeError('Stop requested during setup')
             if not self._attach_current(): time.sleep(.2); continue
-            self._focus()
+            focused=self._focus()
             me=self.game.read_player()
             now=time.monotonic()
             if not me:
-                if now-last_menu>2:
+                if now-last_status>10:
+                    print(f'[tutorial] waiting for player pid={self.game.mem.pid}, foreground={focused}',flush=True)
+                    last_status=now
+                if not diagnostic_saved and now>diagnostic_after:
+                    self._save_setup_diagnostic('waiting_for_player');diagnostic_saved=True
+                if focused and now-last_menu>2:
                     self.pad.tap('jump'); last_menu=now
                 time.sleep(.1); continue
             if me.dead: raise RuntimeError('Died while preparing the restored tutorial')
@@ -174,6 +208,14 @@ class TutorialGenichiroEnv(SoldierEnv):
             if self.guardian is None:
                 boss_ins=self.game.find_chr(BOSS_HANDLE)
                 self.guardian=TutorialGuard(self.game,boss_ins,self.lives,self.loss_hp_fraction)
+            if not focused:
+                self.pad.release_all()
+                if now-last_status>10:
+                    print('[tutorial] player valid but Sekiro foreground blocked; inputs suspended',flush=True)
+                    last_status=now
+                if not diagnostic_saved and now>diagnostic_after:
+                    self._save_setup_diagnostic('foreground_blocked');diagnostic_saved=True
+                time.sleep(.25);continue
             self.pad.press('guard')
             if not teleported or (me.x>-365 and me.action_id not in (700510,700511)):
                 self.game.set_player_position(-372.168,-46.284,184.530)
@@ -214,7 +256,8 @@ class TutorialGenichiroEnv(SoldierEnv):
                     self.pad.tap('lock_on'); last_lock=now
             if me.x>0: raise RuntimeError('Tutorial story exited during preparation; checkpoint remains available')
             time.sleep(.01)
-        raise RuntimeError('Timed out waiting for playable tutorial combat')
+        self._save_setup_diagnostic('setup_timeout')
+        raise RuntimeError('Timed out waiting for playable tutorial combat; see saved setup diagnostics')
 
     def reset(self,*,seed=None,options=None):
         for attempt in range(2):
@@ -288,6 +331,7 @@ class TutorialGenichiroEnv(SoldierEnv):
         self.action_counts=[0]*10
         self.locked_steps=self.engaged_steps=0
         self.combat_totals=dict(dealt_hp=0.,dealt_post=0.,took_hp=0.)
+        self.attack_steps=self.known_attack_steps=0
         return self._obs(cur),dict(target=BOSS_HANDLE,practice_only=True)
 
     def step(self,action):
@@ -318,6 +362,9 @@ class TutorialGenichiroEnv(SoldierEnv):
             pm,pt=self.prev[:2]
             shaped,components=combat_reward(pm,pt,me,tg,int(action),self.evasion_run)
             info.update(components,boss_action=tg.action_id)
+            if tg.attacking:
+                self.attack_steps+=1
+                self.known_attack_steps+=int(tg.action_id%100000000 in self.action_vocab)
             reward+=shaped+.002
             self.locked_steps+=int(cur[2])
             self.engaged_steps+=int(components['distance']<=5)
@@ -340,7 +387,8 @@ class TutorialGenichiroEnv(SoldierEnv):
             info.update(result=outcome,episode=self.episode,ep_return=self.ep_return,ep_steps=self.steps,
                         ep_seconds=time.time()-self.ep_start,lives_taken=self.guardian.life_events,recoveries=self.recoveries)
             info.update(action_counts=self.action_counts,lock_fraction=self.locked_steps/max(1,self.steps),
-                        engaged_fraction=self.engaged_steps/max(1,self.steps),combat_totals=self.combat_totals)
+                        engaged_fraction=self.engaged_steps/max(1,self.steps),combat_totals=self.combat_totals,
+                        attack_id_coverage=self.known_attack_steps/max(1,self.attack_steps))
             if self.on_episode_end: self.on_episode_end(info)
         return self._obs(cur),float(reward),term,trunc,info
 
@@ -350,6 +398,8 @@ class TutorialGenichiroEnv(SoldierEnv):
         self._pause(True)
 
     def close(self):
-        self.pause()
-        if self.guardian: self.guardian.close()
-        super().close()
+        try:self.pause()
+        except RuntimeError:self.pad.release_all()
+        finally:
+            if self.guardian:self.guardian.close()
+            super().close()

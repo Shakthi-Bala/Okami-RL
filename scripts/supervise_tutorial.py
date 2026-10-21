@@ -26,8 +26,8 @@ def alive(pid):
     code=wt.DWORD()
     try:return bool(k.GetExitCodeProcess(handle,ctypes.byref(code))) and code.value==259
     finally:k.CloseHandle(handle)
-def post(message):
-    try:notify(message)
+def post(message,files=None):
+    try:notify(message,files=files)
     except Exception as exc:print(f'[supervisor] Discord: {type(exc).__name__}',flush=True)
 def kill_tree(pid):
     if alive(pid):subprocess.run(['C:/Windows/System32/taskkill.exe','/PID',str(pid),'/T','/F'],
@@ -82,6 +82,7 @@ def main():
     ap.add_argument('--ent-coef',type=float,default=.01)
     ap.add_argument('--learning-rate',type=float,default=3e-4)
     ap.add_argument('--n-steps',type=int,default=256)
+    ap.add_argument('--recovery-cooldowns',type=int,default=0)
     args=ap.parse_args()
     folder=ROOT/'runs'/args.run;folder.mkdir(parents=True,exist_ok=True)
     start=time.time();deadline=min(start+args.hours*3600,args.deadline_epoch or float('inf'))
@@ -94,6 +95,8 @@ def main():
     stop=folder/'STOP';pid=args.adopt_pid;failures=0
     baseline_steps=metrics(folder)['checkpoint_steps']
     next_report=start+3600
+    cooldowns=0
+    ignore_previous_failure=False
     (folder/'run_config.json').write_text(json.dumps(vars(args),default=str,indent=2))
     k.SetThreadExecutionState(0x80000003)
     post(f'Overnight supervision active for at most {args.hours:g} hours. Run: {args.run}. '
@@ -103,17 +106,31 @@ def main():
     try:
         while time.time()<training_deadline and not stop.exists():
             if not alive(pid):
-                if state['attempts'] or args.adopt_pid:
+                if (state['attempts'] or args.adopt_pid) and not ignore_previous_failure:
                     log=(folder/'train.log').read_text(errors='replace') if (folder/'train.log').exists() else ''
                     had_steps='LIVE policy steps are running' in log
                     failed='[train] crashed' in log or not had_steps
                     progressed=metrics(folder)['checkpoint_steps']-baseline_steps>=256
                     failures=failures+1 if failed and not progressed else 0
                     if failures>=3:
+                        images=sorted((folder/'diagnostics').glob('*.png'))
+                        if cooldowns<args.recovery_cooldowns and time.time()+300<training_deadline:
+                            cooldowns+=1
+                            restore_checkpoint()
+                            post(f'Fight setup failed repeatedly. Checkpoint restored; cooling down five minutes before retry {cooldowns}/{args.recovery_cooldowns}. '
+                                 'Latest setup diagnostic attached when available.',files=images[-1:] or None)
+                            retry_after=time.time()+300
+                            state.update(phase='recovery_cooldown',cooldowns=cooldowns)
+                            while time.time()<retry_after and not stop.exists():
+                                state_file.write_text(json.dumps(state,indent=2));time.sleep(3)
+                            failures=0;pid=None;ignore_previous_failure=True;state['phase']='supervising'
+                            continue
                         state['phase']='stopped_after_setup_failures'
-                        post('Stopped after 3 consecutive setup failures. No success is claimed. Restoring the pre-fight checkpoint and leaving Sekiro closed.')
+                        post('Stopped after repeated setup failures and the configured recovery budget. No success is claimed. '
+                             'Restoring the pre-fight checkpoint and leaving Sekiro closed.',files=images[-1:] or None)
                         break
                     if failed:post(f'Trainer stopped; recovery attempt {failures}/3. Saved models and pre-fight checkpoint are preserved.')
+                ignore_previous_failure=False
                 if (folder/'train.log').exists():
                     archive=folder/'logs';archive.mkdir(exist_ok=True)
                     (archive/f'train_{time.time_ns()}.log').write_bytes((folder/'train.log').read_bytes())

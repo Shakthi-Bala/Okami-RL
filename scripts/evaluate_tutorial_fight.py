@@ -160,6 +160,7 @@ def main():
     from stable_baselines3 import PPO
     from sekirogym.envs.tutorial_env import TutorialGenichiroEnv, restore_checkpoint
     from sekirogym.envs.soldier_env import SoldierEnv
+    from sekirogym.envs.soldier_env import ACTION_VOCAB
     from sekirogym.utils import notify
 
     model_path = ROOT/'runs'/args.run/'latest.zip'
@@ -174,6 +175,7 @@ def main():
     env = None
     try:
         env = TutorialGenichiroEnv()
+        env.action_vocab=tuple(getattr(model,'sekiro_action_vocab',ACTION_VOCAB))
         env.stop_file = folder/'STOP'
         for number in range(1,args.attempts+1):
             if env.stop_file.exists():

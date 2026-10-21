@@ -27,6 +27,8 @@ from stable_baselines3.common.callbacks import BaseCallback  # noqa: E402
 from sekirogym.capture import RollingRecorder  # noqa: E402
 from sekirogym.envs import SoldierEnv  # noqa: E402
 from sekirogym.envs.tutorial_env import TutorialGenichiroEnv  # noqa: E402
+from sekirogym.envs.soldier_env import ACTION_VOCAB
+from sekirogym.policy_transfer import adapt_action_vocabulary
 from sekirogym.utils import notify  # noqa: E402
 
 
@@ -238,6 +240,9 @@ def main() -> None:
     safe_notify(f"🚀 **Training initializing**: PPO vs `{args.target}`, run `{args.run}`, up to {args.hours:g} h. "
                 f"GIFs: first 10 milestones and every 25th; MP4: first 3 and every 25th. Charts every {args.summary_minutes:g} min."
                 + (f" Tutorial simulated {args.practice_lives}-life PRACTICE only; no real full combat victories." if tracker.practice else ""))
+    if adapt_action_vocabulary(model,env.action_vocab,ACTION_VOCAB):
+        print('[train] Changed move-ID vocabulary: neutralized incompatible input weights; preserved 48-feature network',flush=True)
+    (run_dir/'action_vocabulary.json').write_text(json.dumps(model.sekiro_action_vocab))
     hooks = Hooks(env, tracker, run_dir, time.time() + args.hours * 3600)
     try:
         model.learn(total_timesteps=10_000_000, callback=hooks, reset_num_timesteps=not latest.exists())

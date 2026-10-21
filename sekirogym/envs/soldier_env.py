@@ -27,6 +27,10 @@ STICK = {"forward": (0.0, 1.0), "back": (0.0, -1.0), "left": (-1.0, 0.0), "right
 ACTION_VOCAB = (3000, 3001, 3010, 3012, 3100, 8010, 8300, 8400, 8500, 8501, 8700, 8701,
                 405001, 405002, 405003, 405010, 40000, 710, 12000, 12100, 14500, 0, -1)
 
+# Recorded opening Genichiro attacks; retain the original 23-slot input size.
+GENICHIRO_ACTION_VOCAB = (3022,3003,3037,3025,3045,3007,3005,3006,3030,3062,3016,3020,
+                         3092,3071,3068,3000,3050,3076,3004,3065,3002,3055,3028)
+
 ANCHOR = (-197.6, -46.0, 275.5)   # ground the human stood on; the player is placed on this side of the target
 Y_FLOOR = -53.0
 # opponent presets: allowed max HP, zone centre (x, y, z), leash radius
@@ -73,6 +77,7 @@ class SoldierEnv(gym.Env):
             raise ValueError("Tutorial Genichiro requires TutorialGenichiroEnv; generic death resets advance the story")
         cfg = TARGETS[target]
         self.target_name = target
+        self.action_vocab=GENICHIRO_ACTION_VOCAB if target=='genichiro_tutorial' else ACTION_VOCAB
         self.allowed_hp_max, self.zone, self.leash = cfg["hp_max"], _P(*cfg["zone"]), cfg["leash"]
         self.start, self.home, self.isolate = cfg.get("start"), cfg.get("home"), cfg.get("isolate")
         # Multi-life bosses: a real final deathblow kills a mini-boss permanently (save file), so lives are
@@ -88,6 +93,12 @@ class SoldierEnv(gym.Env):
         self.game = SekiroMemory(writable=True)
         self.pad = Gamepad()
         self._user32 = ctypes.WinDLL("user32")
+        self._user32.FindWindowW.argtypes=[ctypes.c_wchar_p,ctypes.c_wchar_p]
+        self._user32.FindWindowW.restype=ctypes.c_void_p
+        self._user32.GetForegroundWindow.argtypes=[]
+        self._user32.GetForegroundWindow.restype=ctypes.c_void_p
+        self._user32.SetForegroundWindow.argtypes=[ctypes.c_void_p]
+        self._user32.ShowWindow.argtypes=[ctypes.c_void_p,ctypes.c_int]
 
         n_vocab = len(ACTION_VOCAB) + 2
         self.obs_dim = 4 + 3 + 2 + n_vocab + 3 + len(ACTIONS) + 1
@@ -101,12 +112,13 @@ class SoldierEnv(gym.Env):
         self._chr_scan_t = -1e9
 
     # ------------------------------------------------------------------ helpers
-    def _focus(self) -> None:
+    def _focus(self) -> bool:
         hwnd = self._user32.FindWindowW(None, "Sekiro")
         if hwnd and self._user32.GetForegroundWindow() != hwnd:
             self._user32.ShowWindow(hwnd, 9)
             self._user32.SetForegroundWindow(hwnd)
             time.sleep(0.5)
+        return bool(hwnd and self._user32.GetForegroundWindow()==hwnd)
 
     def _wait_in_game(self, timeout: float = 120.0) -> CharacterState:
         t0 = time.time()
@@ -397,10 +409,11 @@ class SoldierEnv(gym.Env):
             v += [me.hp / me.hp_max, me.posture / me.posture_max, tg.hp / tg.hp_max, tg.posture / tg.posture_max]
             v += [min(_dist(me, tg), 10.0) / 10.0, float(np.clip((tg.y - me.y) / 5.0, -1, 1)), float(tg.attacking)]
             v += [min(self.t_track.update(tg.action_id, now), 2.0) / 2.0, (self.life - 1) / max(1, self.lives - 1)]
-            onehot = [0.0] * (len(ACTION_VOCAB) + 2)
+            vocab=self.action_vocab
+            onehot = [0.0] * (len(vocab) + 2)
             aid = tg.action_id % 100_000_000 if tg.action_id >= 0 else tg.action_id
-            if aid in ACTION_VOCAB:
-                onehot[ACTION_VOCAB.index(aid)] = 1.0
+            if aid in vocab:
+                onehot[vocab.index(aid)] = 1.0
             else:
                 onehot[-1 if tg.attacking else -2] = 1.0
             v += onehot
