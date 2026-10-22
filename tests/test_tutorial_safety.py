@@ -36,6 +36,7 @@ class SafetyTests(unittest.TestCase):
     def test_damage_threshold_counts_loss_and_restores(self):
         self.fake.player=dataclasses.replace(self.fake.player,hp=220)
         self.wait();self.assertEqual(self.guard.outcome,'loss');self.assertEqual(self.fake.player.hp,320)
+        self.assertEqual(self.guard.terminal_player.hp,220)
     def test_death_is_not_falsely_revived(self):
         self.fake.player=dataclasses.replace(self.fake.player,hp=0)
         self.wait();self.assertEqual(self.guard.outcome,'died');self.assertEqual(self.fake.player.hp,0)

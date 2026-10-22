@@ -58,6 +58,7 @@ class TutorialGuard:
         if boss_address: self.game._chr_cache[BOSS_HANDLE]=boss_address
         self.protected=True
         self.outcome=None
+        self.terminal_player=None
         self.grace_until=0.
         self.lives=lives
         self.life_events=0
@@ -81,6 +82,7 @@ class TutorialGuard:
                 if self.protected:
                     self.game.set_hp_posture(self.game.player_ins(),me.hp_max,me.posture_max)
                 elif me.hp<=self.loss_hp_fraction*me.hp_max:
+                    self.terminal_player=me
                     self.outcome='loss'; self.protected=True
                     self.game.set_hp_posture(self.game.player_ins(),me.hp_max,me.posture_max)
                 boss=self.game.read_chr_by_handle(BOSS_HANDLE)
@@ -329,6 +331,7 @@ class TutorialGenichiroEnv(SoldierEnv):
             self.need_restart=True
             raise RuntimeError(f'Reset lock-on verification failed: player={cur[0]}, boss={cur[1]}, target={self.game.target_handle()}')
         self.guardian.outcome=None
+        self.guardian.terminal_player=None
         self.guardian.life_events=0
         self.guardian.break_armed=True
         self.guardian.rearm_since=None
@@ -364,6 +367,12 @@ class TutorialGenichiroEnv(SoldierEnv):
         self.t_next=time.perf_counter()+self.dt; self.steps+=1
         cur=self._read(); me,tg=cur[:2]
         outcome=self.guardian.outcome
+        terminal_player=getattr(self.guardian,'terminal_player',None)
+        if outcome=='loss' and terminal_player is not None:
+            # The 5 ms guardian may already have refilled HP for safety. Use
+            # the actual threshold-crossing sample for terminal reward/obs.
+            me=terminal_player
+            cur=(me,*cur[1:])
         info=dict(target=BOSS_HANDLE,late_s=late,practice_only=True)
         reward=-.002; combat_part=-.002; term=trunc=False
         life_before_step=self.life

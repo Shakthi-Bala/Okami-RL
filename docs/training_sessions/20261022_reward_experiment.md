@@ -74,3 +74,11 @@ rollouts and target KL .03. The lower entropy coefficient reduces the exploratio
 incentive relative to v4; improvement still requires live comparison evidence.
 Hourly report commits, comparisons, 720p stereo progress clips, and bounded
 checkpoint recovery are enabled. Create `STOP` under this run folder to stop.
+
+The first live reward audits reconciled with recorded returns, but exposed a
+measurement limitation: the guardian's safety refill could hide the final
+threshold-crossing HP damage from the learner. The guardian now preserves that
+actual player sample and the terminal transition uses it before calculating
+reward and observation. A guard regression checks that the sample retains the
+damaged HP after the actual memory has been refilled. A graceful worker restart
+loads this correction while preserving learned weights and the absolute cutoff.

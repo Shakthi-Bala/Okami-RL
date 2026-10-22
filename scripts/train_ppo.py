@@ -286,7 +286,8 @@ def main() -> None:
                                                               n_epochs=model.n_epochs), indent=2))
     print(f'[train] PPO target KL: {target_kl}; optimization diagnostics enabled', flush=True)
     (run_dir/'reward_config.json').write_text(json.dumps(dict(mode=args.reward_mode,posture_damage_weight=6,
-        hp_damage_weight=8,hp_loss_weight=4,posture_recovery_penalty=args.reward_mode=='net-posture'),indent=2))
+        hp_damage_weight=8,hp_loss_weight=4,posture_recovery_penalty=args.reward_mode=='net-posture',
+        terminal_hp_before_refill=True),indent=2))
     safe_notify(f"🚀 **Training initializing**: PPO vs `{args.target}`, run `{args.run}`, up to {args.hours:g} h. "
                 f"GIFs: first 10 milestones and every 25th; MP4: first 3 and every 25th. Charts every {args.summary_minutes:g} min."
                 + (f" Tutorial simulated {args.practice_lives}-life PRACTICE only; no real full combat victories." if tracker.practice else ""))
