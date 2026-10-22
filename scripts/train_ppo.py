@@ -240,6 +240,7 @@ def main() -> None:
     ap.add_argument('--learning-rate',type=float,default=3e-4)
     ap.add_argument('--target-kl',type=float,default=None,
                     help='PPO update limit; tutorial default .03, zero disables')
+    ap.add_argument('--reward-mode',choices=('legacy','net-posture'),default='legacy')
     args = ap.parse_args()
     run_dir = ROOT / "runs" / args.run
     (run_dir / "checkpoints").mkdir(parents=True, exist_ok=True)
@@ -250,7 +251,8 @@ def main() -> None:
     tracker.practice_lives=args.practice_lives
     env_class = TutorialGenichiroEnv if args.target == "genichiro_tutorial" else SoldierEnv
     try:
-        tutorial_options=dict(practice_lives=args.practice_lives,loss_hp_fraction=args.loss_hp_fraction) if tracker.practice else {}
+        tutorial_options=dict(practice_lives=args.practice_lives,loss_hp_fraction=args.loss_hp_fraction,
+                              reward_mode=args.reward_mode) if tracker.practice else {}
         env = env_class(target=args.target, max_seconds=args.max_seconds, on_episode_end=tracker.on_episode_end,**tutorial_options)
         env.episode = len(tracker.rows)
     except Exception:
@@ -276,6 +278,8 @@ def main() -> None:
     (run_dir/'optimizer_config.json').write_text(json.dumps(dict(training_options, batch_size=model.batch_size,
                                                               n_epochs=model.n_epochs), indent=2))
     print(f'[train] PPO target KL: {target_kl}; optimization diagnostics enabled', flush=True)
+    (run_dir/'reward_config.json').write_text(json.dumps(dict(mode=args.reward_mode,posture_damage_weight=6,
+        hp_damage_weight=8,hp_loss_weight=4,posture_recovery_penalty=args.reward_mode=='net-posture'),indent=2))
     safe_notify(f"🚀 **Training initializing**: PPO vs `{args.target}`, run `{args.run}`, up to {args.hours:g} h. "
                 f"GIFs: first 10 milestones and every 25th; MP4: first 3 and every 25th. Charts every {args.summary_minutes:g} min."
                 + (f" Tutorial simulated {args.practice_lives}-life PRACTICE only; no real full combat victories." if tracker.practice else ""))

@@ -1,0 +1,100 @@
+"""Short matched practice benchmark. Scripted controls are explicitly labeled."""
+import argparse
+import json
+import math
+from pathlib import Path
+import statistics
+import sys
+import time
+
+ROOT=Path(__file__).resolve().parents[1]
+sys.path.insert(0,str(ROOT))
+
+
+def reactive_action(cur):
+    me,boss,locked,_=cur
+    if not me or not boss or not locked:return 3
+    distance=math.hypot(me.x-boss.x,me.z-boss.z)
+    if boss.attacking and distance<5:return 2
+    return 5 if distance>2 else 1
+
+
+def main():
+    ap=argparse.ArgumentParser(description=__doc__)
+    ap.add_argument('--output',type=Path,required=True)
+    ap.add_argument('--checkpoint',type=Path,action='append',default=[])
+    ap.add_argument('--episodes',type=int,default=2)
+    ap.add_argument('--seconds',type=float,default=30)
+    ap.add_argument('--deadline-epoch',type=float,required=True)
+    ap.add_argument('--no-scripted',action='store_true')
+    args=ap.parse_args()
+    from stable_baselines3 import PPO
+    import numpy as np
+    from sekirogym.envs.tutorial_env import TutorialGenichiroEnv,restore_checkpoint
+    from sekirogym.envs.soldier_env import ACTION_VOCAB,GENICHIRO_ACTION_VOCAB
+    from sekirogym.capture import RollingRecorder
+    from sekirogym.utils import notify
+    args.output.mkdir(parents=True,exist_ok=True)
+    rows=[];env=None;rec=None;demo_obs=[];demo_actions=[]
+    report=dict(practice_only=True,full_victory_verified=False,rows=rows)
+    class Listener:
+        dir=args.output
+        def on_end(self,info):pass
+    listener=Listener()
+    try:
+        rec=RollingRecorder(seconds=8,fps=24,width=1280,audio_dir=args.output/'audio')
+        env=TutorialGenichiroEnv(practice_lives=1,loss_hp_fraction=.35,
+                                max_seconds=args.seconds,on_episode_end=listener.on_end)
+        controllers=[(str(p),PPO.load(p,device='cpu')) for p in args.checkpoint]
+        if not args.no_scripted:controllers += [('scripted_guard',None),('scripted_reactive',None)]
+        for label,model in controllers:
+            env.action_vocab=tuple(getattr(model,'sekiro_action_vocab',ACTION_VOCAB)) if model else GENICHIRO_ACTION_VOCAB
+            for episode in range(args.episodes):
+                if time.time()>args.deadline_epoch or env.stop_file.exists():
+                    raise RuntimeError('Benchmark time limit / stop reached')
+                obs,_=env.reset();rec._ensure_alive()
+                min_hp=min_post=1.
+                while True:
+                    if time.time()>args.deadline_epoch or env.stop_file.exists():
+                        raise RuntimeError('Benchmark time limit / stop reached')
+                    if model:action=int(model.predict(obs,deterministic=True)[0])
+                    elif label=='scripted_guard':action=3
+                    else:
+                        action=reactive_action(env.prev)
+                        demo_obs.append(obs.copy());demo_actions.append(action)
+                    obs,reward,term,trunc,info=env.step(action)
+                    boss=env.prev[1]
+                    if boss:
+                        min_hp=min(min_hp,boss.hp/boss.hp_max)
+                        min_post=min(min_post,boss.posture/boss.posture_max)
+                    if term or trunc:break
+                row=dict(info,controller=label,benchmark_episode=episode+1,
+                         peak_hp_damage=1-min_hp,peak_posture_pressure=1-min_post)
+                rows.append(row)
+                (args.output/'benchmark.json').write_text(json.dumps(report,indent=2))
+                print('[benchmark] '+json.dumps({k:row[k] for k in ('controller','result','ep_seconds','lives_taken','peak_hp_damage','peak_posture_pressure')}),flush=True)
+            clip=rec.save_mp4(args.output/f'controller_{len(rows)}.mp4')
+            gif=rec.save_gif(args.output/f'controller_{len(rows)}.gif',caption=label.split('\\')[-1]+' - practice benchmark')
+            last=[r for r in rows if r['controller']==label]
+            try:
+                notify(f'Practice benchmark: {label}; '+
+                       f"mean peak HP damage {statistics.mean(r['peak_hp_damage'] for r in last):.1%}, "+
+                       f"mean peak posture pressure {statistics.mean(r['peak_posture_pressure'] for r in last):.1%}. "+
+                       'Scripted controls are diagnostic baselines, not learned-policy wins.',
+                       files=[x for x in (clip,gif) if x])
+                print('[benchmark] Discord media delivered',flush=True)
+            except Exception as exc:print(f'[benchmark] Discord failed: {type(exc).__name__}',flush=True)
+        report['completed']=True
+    except Exception as exc:
+        report['error']=f'{type(exc).__name__}: {exc}'
+        raise
+    finally:
+        if env:env.close()
+        if rec:rec.close()
+        restore_checkpoint()
+        report['checkpoint_restored']=True
+        (args.output/'benchmark.json').write_text(json.dumps(report,indent=2))
+        if demo_obs:np.savez_compressed(args.output/'scripted_reactive_demos.npz',obs=demo_obs,actions=demo_actions)
+
+
+if __name__=='__main__':main()

@@ -32,3 +32,18 @@ class CombatRewardTests(unittest.TestCase):
         near,_=combat_reward(self.player,self.boss,self.player,self.boss,0,0)
         away,_=combat_reward(far,self.boss,far,self.boss,0,0)
         self.assertLess(away,near)
+
+    def test_net_posture_cannot_profit_from_damage_and_full_regeneration(self):
+        damaged=dataclasses.replace(self.boss,posture=600)
+        first,_=combat_reward(self.player,self.boss,self.player,damaged,2,0,mode='net-posture')
+        recovery,parts=combat_reward(self.player,damaged,self.player,self.boss,0,0,mode='net-posture')
+        self.assertGreater(first,0)
+        self.assertGreater(parts['posture_recovery_cost'],0)
+        self.assertAlmostEqual(first+recovery,-.004)
+
+    def test_artificial_guardian_refill_is_not_a_recovery_penalty(self):
+        damaged=dataclasses.replace(self.boss,posture=0)
+        reward,parts=combat_reward(self.player,damaged,self.player,self.boss,0,0,
+                                   mode='net-posture',state_refilled=True)
+        self.assertEqual(parts['posture_recovery_cost'],0)
+        self.assertAlmostEqual(reward,-.002)

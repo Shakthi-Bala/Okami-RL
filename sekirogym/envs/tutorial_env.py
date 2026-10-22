@@ -115,7 +115,9 @@ class TutorialGuard:
 
 
 class TutorialGenichiroEnv(SoldierEnv):
-    def __init__(self,target='genichiro_tutorial',practice_lives=1,**kwargs):
+    def __init__(self,target='genichiro_tutorial',practice_lives=1,reward_mode='legacy',**kwargs):
+        if reward_mode not in ('legacy','net-posture'):raise ValueError('Unknown reward mode')
+        self.reward_mode=reward_mode
         if not CHECKPOINT.exists() or hashlib.sha256(CHECKPOINT.read_bytes()).hexdigest()!=CHECKPOINT_HASH:
             raise RuntimeError('Verified pre-fight checkpoint required')
         if not find_pid(): subprocess.Popen([str(GAME_EXE)],cwd=GAME_EXE.parent)
@@ -353,6 +355,7 @@ class TutorialGenichiroEnv(SoldierEnv):
         outcome=self.guardian.outcome
         info=dict(target=BOSS_HANDLE,late_s=late,practice_only=True)
         reward=-.002; term=trunc=False
+        life_before_step=self.life
         observed_life=min(self.guardian.life_events+1,self.lives)
         if observed_life>self.life:
             reward+=3.
@@ -360,7 +363,9 @@ class TutorialGenichiroEnv(SoldierEnv):
             print(f'[tutorial] simulated life 1 taken in episode {self.episode}',flush=True)
         if me and tg and self.prev[0] and self.prev[1]:
             pm,pt=self.prev[:2]
-            shaped,components=combat_reward(pm,pt,me,tg,int(action),self.evasion_run)
+            shaped,components=combat_reward(pm,pt,me,tg,int(action),self.evasion_run,
+                                           mode=self.reward_mode,
+                                           state_refilled=bool(outcome or observed_life>life_before_step))
             info.update(components,boss_action=tg.action_id)
             if tg.attacking:
                 self.attack_steps+=1

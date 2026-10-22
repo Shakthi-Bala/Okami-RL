@@ -5,6 +5,7 @@ import ctypes
 import ctypes.wintypes as wt
 import datetime as dt
 import json
+import shutil
 import subprocess
 import sys
 import time
@@ -14,6 +15,7 @@ ROOT=Path(__file__).resolve().parents[1]
 sys.path.insert(0,str(ROOT))
 from sekirogym.utils import notify
 from sekirogym.envs.tutorial_env import restore_checkpoint
+from sekirogym.policy_selection import summary,decision
 
 k=ctypes.WinDLL('kernel32',use_last_error=True)
 k.OpenProcess.argtypes=[wt.DWORD,wt.BOOL,wt.DWORD];k.OpenProcess.restype=wt.HANDLE
@@ -60,10 +62,51 @@ def write_report(folder,state):
                       +'Completed simulated practice wins: '+str(m['practice_wins'])+'\n\n'
                       +'Latest saved PPO timesteps: '+str(m['checkpoint_steps'])+'\n\n'
                       +'Run: runs/'+folder.name+'\n\n'
+                      +'Reward mode: '+str(state.get('reward_mode','legacy'))+'\n\n'
+                      +'Practice policy gate: '+str(state.get('last_policy_gate','not run'))+'\n\n'
                       +'Real evaluation: '+str(state.get('evaluation_report','not requested'))+'\n\n'
                       +'Checkpoint restored and game closed: '+str(state.get('restored',False))+'\n',encoding='utf-8')
     subprocess.run(['git','add','--',str(relative)],cwd=ROOT,check=True)
     subprocess.run(['git','commit','--only','-m','Record tutorial Genichiro unattended session','--',str(relative)],cwd=ROOT,check=True)
+
+
+def policy_gate(folder,state,deadline,stop):
+    """Evaluate only while the worker is stopped; never overwrite a live model."""
+    best=folder/'best_practice.zip';latest=folder/'latest.zip'
+    if not best.exists() or not latest.exists():return 'inconclusive'
+    output=folder/'policy_gates'/str(time.time_ns())
+    output.mkdir(parents=True)
+    command=[sys.executable,'-u',str(ROOT/'scripts/benchmark_tutorial.py'),'--output',str(output),
+             '--checkpoint',str(best),'--checkpoint',str(latest),'--episodes','2','--seconds','30',
+             '--deadline-epoch',str(min(deadline-90,time.time()+12*60)),'--no-scripted']
+    with (output/'benchmark.log').open('w') as out,(output/'benchmark.err.log').open('w') as err:
+        child=subprocess.Popen(command,cwd=ROOT,stdout=out,stderr=err,creationflags=subprocess.CREATE_NO_WINDOW)
+        until=min(deadline-75,time.time()+13*60)
+        state.update(phase='benchmarking',pid=child.pid)
+        while alive(child.pid) and time.time()<until and not stop.exists():
+            (folder/'supervisor.json').write_text(json.dumps(state,indent=2));time.sleep(3)
+        if alive(child.pid):kill_tree(child.pid)
+    state.update(phase='supervising',pid=None)
+    path=output/'benchmark.json'
+    if not path.exists():return 'inconclusive'
+    report=json.loads(path.read_text())
+    if not report.get('completed') or not report.get('checkpoint_restored'):return 'inconclusive'
+    champion=summary(report['rows'],str(best));candidate=summary(report['rows'],str(latest))
+    result=decision(champion,candidate)
+    if result=='promote':shutil.copy2(latest,best)
+    elif result=='rollback':
+        from stable_baselines3 import PPO
+        # Keep the run's step counter monotone while restoring the earlier
+        # behavior/optimizer. Preserve the rejected policy for later review.
+        steps=metrics(folder)['checkpoint_steps']
+        shutil.copy2(latest,output/'rejected_policy.zip')
+        model=PPO.load(best,device='cpu');model.num_timesteps=steps;model.save(latest)
+    result_report=dict(decision=result,champion=champion,candidate=candidate,
+                       evidence=str(path.relative_to(ROOT)),provisional_practice_only=True)
+    (output/'decision.json').write_text(json.dumps(result_report,indent=2))
+    post(f'Hourly frozen practice comparison: {result}. Earlier policy: {champion}; current: {candidate}. '
+         'Two short attempts per policy: provisional practice evidence, not proof of a real two-life win.')
+    return result_report
 
 def main():
     ap=argparse.ArgumentParser()
@@ -83,6 +126,8 @@ def main():
     ap.add_argument('--learning-rate',type=float,default=3e-4)
     ap.add_argument('--n-steps',type=int,default=256)
     ap.add_argument('--recovery-cooldowns',type=int,default=0)
+    ap.add_argument('--reward-mode',choices=('legacy','net-posture'),default='legacy')
+    ap.add_argument('--policy-gates',action='store_true')
     args=ap.parse_args()
     folder=ROOT/'runs'/args.run;folder.mkdir(parents=True,exist_ok=True)
     start=time.time();deadline=min(start+args.hours*3600,args.deadline_epoch or float('inf'))
@@ -91,12 +136,16 @@ def main():
                started_utc=dt.datetime.now(dt.timezone.utc).isoformat(),deadline=deadline,
                phase='supervising',pid=args.adopt_pid,attempts=0,restored=False,
                practice_lives=args.practice_lives,training_deadline=training_deadline)
+    state['reward_mode']=args.reward_mode
     state_file=folder/'supervisor.json'
     stop=folder/'STOP';pid=args.adopt_pid;failures=0
     baseline_steps=metrics(folder)['checkpoint_steps']
     next_report=start+3600
     cooldowns=0
     ignore_previous_failure=False
+    last_gate_steps=0
+    if args.policy_gates and args.init_checkpoint and not (folder/'best_practice.zip').exists():
+        shutil.copy2(args.init_checkpoint,folder/'best_practice.zip')
     (folder/'run_config.json').write_text(json.dumps(vars(args),default=str,indent=2))
     k.SetThreadExecutionState(0x80000003)
     post(f'Overnight supervision active for at most {args.hours:g} hours. Run: {args.run}. '
@@ -130,6 +179,15 @@ def main():
                              'Restoring the pre-fight checkpoint and leaving Sekiro closed.',files=images[-1:] or None)
                         break
                     if failed:post(f'Trainer stopped; recovery attempt {failures}/3. Saved models and pre-fight checkpoint are preserved.')
+                    if (args.policy_gates and '[train] finished' in log and
+                            metrics(folder)['checkpoint_steps']-last_gate_steps>=10000 and
+                            time.time()+15*60<training_deadline and not stop.exists()):
+                        try:state['last_policy_gate']=policy_gate(folder,state,training_deadline,stop)
+                        except Exception as exc:
+                            state['last_policy_gate']=f'inconclusive: {type(exc).__name__}: {exc}'
+                            post('Practice comparison failed; no improvement is claimed. '+str(state['last_policy_gate']))
+                        last_gate_steps=metrics(folder)['checkpoint_steps']
+                        if stop.exists() or time.time()>=training_deadline:break
                 ignore_previous_failure=False
                 if (folder/'train.log').exists():
                     archive=folder/'logs';archive.mkdir(exist_ok=True)
@@ -144,6 +202,7 @@ def main():
                          '--practice-lives',str(args.practice_lives),'--loss-hp-fraction',str(args.loss_hp_fraction),
                          '--video-width',str(args.video_width),'--video-fps',str(args.video_fps),
                          '--gamma',str(args.gamma),'--ent-coef',str(args.ent_coef),'--learning-rate',str(args.learning_rate)]
+                command.extend(['--reward-mode',args.reward_mode])
                 if args.init_checkpoint:command.extend(['--init-checkpoint',str(args.init_checkpoint)])
                 child=subprocess.Popen(command,cwd=ROOT,stdout=out,stderr=err,creationflags=subprocess.CREATE_NO_WINDOW)
                 out.close();err.close();pid=child.pid
