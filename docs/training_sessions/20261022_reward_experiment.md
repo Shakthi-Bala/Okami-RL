@@ -45,3 +45,32 @@ Runtime logs, benchmark results and artifacts are ignored by Git. Hourly session
 reports and source changes are committed locally; nothing is pushed. Discord
 receives important updates and game clips. The supervisor reserves the last
 25 minutes for real evaluation and restores the save with the game closed.
+
+## Initial live benchmark and chosen run
+
+The repeated benchmark completed and restored the checkpoint. All four controls
+had zero life milestones across two attempts each (30-second limit, 35% player
+HP loss cutoff, one simulated life). The following are means of peak progress:
+
+| Controller | Boss HP damage | Posture pressure |
+|---|---:|---:|
+| v4 step 5,000 | 7.51% | 16.36% |
+| v4 final policy | 0% | 2.27% |
+| Scripted held guard | 0% | 2.27% |
+| Scripted reactive | 5.01% | 8.94% |
+
+The early learned checkpoint was selected provisionally. No scripted controls or
+demonstration cloning are used in PPO training. One lock-reset failure during
+benchmarking required an in-process checkpoint recovery. Benchmark clips reached
+Discord; an actual MP4 was verified as H.264 1280x720 with AAC 48 kHz stereo audio.
+Raw evidence is under `runs/genichiro_benchmark_20261022b/`.
+
+The supervised run is `ppo_genichiro_pressure_v5`, initialized from v4
+`checkpoints/step_5000.zip`. Hard deadline: October 22, 08:00 Eastern (12:00 UTC,
+epoch 1792670400); training ends at 07:35 to reserve real-evaluation time.
+Configuration: one simulated life, 60-second episodes, 35% player HP loss cutoff,
+net-posture reward, gamma .995, entropy .01, learning rate .00015, 512-step PPO
+rollouts and target KL .03. The lower entropy coefficient reduces the exploration
+incentive relative to v4; improvement still requires live comparison evidence.
+Hourly report commits, comparisons, 720p stereo progress clips, and bounded
+checkpoint recovery are enabled. Create `STOP` under this run folder to stop.
