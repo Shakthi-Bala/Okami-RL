@@ -14,6 +14,12 @@ disengagement, evasion and time costs otherwise remain unchanged. This corrects
 a demonstrated reward loophole; it is not proof of the cause of every failed run
 or of improved learning. Returns across the two reward modes are not comparable.
 
+Episode logs and Discord summaries also expose separate posture/HP credit,
+HP-loss/recovery/other costs, and boundary adjustments. Their signed balance can
+be checked against episode return. The observed boss-move clock now excludes
+simulation pauses during optimization; previously a paused move could appear
+older solely because the learner was updating. A regression test covers this.
+
 A short initial benchmark compares earlier and final v4 frozen policies against
 explicitly labeled scripted guard/reactive diagnostics under the same practice
 settings. It measures peak boss HP damage and peak posture pressure rather than

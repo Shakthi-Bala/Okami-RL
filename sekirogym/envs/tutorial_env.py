@@ -151,6 +151,15 @@ class TutorialGenichiroEnv(SoldierEnv):
             if not self._focus():
                 self.pad.release_all()
                 raise RuntimeError('Sekiro could not obtain foreground; no menu input sent')
+            now=time.perf_counter()
+            if paused:self._pause_clock=now
+            elif getattr(self,'_pause_clock',None) is not None:
+                # Optimization pauses the simulation. The observed boss-move
+                # age must not grow by the learner's wall-clock pause.
+                duration=max(0.,now-self._pause_clock)
+                for track in (getattr(self,'t_track',None),getattr(self,'o_track',None)):
+                    if track is not None:track.since+=duration
+                self._pause_clock=None
             self.pad.release_all(); self.pad.tap('start'); time.sleep(.2)
             self.menu_paused=paused
 
@@ -333,6 +342,8 @@ class TutorialGenichiroEnv(SoldierEnv):
         self.action_counts=[0]*10
         self.locked_steps=self.engaged_steps=0
         self.combat_totals=dict(dealt_hp=0.,dealt_post=0.,took_hp=0.)
+        self.reward_audit=dict(posture_credit=0.,hp_credit=0.,hp_loss_cost=0.,
+                               recovery_cost=0.,other_cost=0.,boundary_adjustment=0.)
         self.attack_steps=self.known_attack_steps=0
         return self._obs(cur),dict(target=BOSS_HANDLE,practice_only=True)
 
@@ -354,7 +365,7 @@ class TutorialGenichiroEnv(SoldierEnv):
         cur=self._read(); me,tg=cur[:2]
         outcome=self.guardian.outcome
         info=dict(target=BOSS_HANDLE,late_s=late,practice_only=True)
-        reward=-.002; term=trunc=False
+        reward=-.002; combat_part=-.002; term=trunc=False
         life_before_step=self.life
         observed_life=min(self.guardian.life_events+1,self.lives)
         if observed_life>self.life:
@@ -371,6 +382,13 @@ class TutorialGenichiroEnv(SoldierEnv):
                 self.attack_steps+=1
                 self.known_attack_steps+=int(tg.action_id%100000000 in self.action_vocab)
             reward+=shaped+.002
+            combat_part=shaped
+            self.reward_audit['posture_credit']+=6*components['dealt_post']
+            self.reward_audit['hp_credit']+=8*components['dealt_hp']
+            self.reward_audit['hp_loss_cost']+=4*components['took_hp']
+            self.reward_audit['recovery_cost']+=components['posture_recovery_cost']
+            self.reward_audit['other_cost']+=(components['posture_break_cost']+
+                components['disengagement_cost']+components['evasion_spam_cost'])
             self.locked_steps+=int(cur[2])
             self.engaged_steps+=int(components['distance']<=5)
             for key in self.combat_totals:self.combat_totals[key]+=components[key]
@@ -385,6 +403,8 @@ class TutorialGenichiroEnv(SoldierEnv):
         elif self.steps>=self.max_steps: outcome='timeout'; reward-=5; trunc=True
         elif me.y<min(self.start[1],self.home[1])-5 or _dist(me,self.zone)>self.leash:
             outcome='left_zone'; reward-=5; trunc=True
+        self.reward_audit['other_cost']+=.002
+        self.reward_audit['boundary_adjustment']+=reward-combat_part
         self.ep_return+=reward
         self.prev=cur
         if term or trunc:
@@ -394,6 +414,7 @@ class TutorialGenichiroEnv(SoldierEnv):
             info.update(action_counts=self.action_counts,lock_fraction=self.locked_steps/max(1,self.steps),
                         engaged_fraction=self.engaged_steps/max(1,self.steps),combat_totals=self.combat_totals,
                         attack_id_coverage=self.known_attack_steps/max(1,self.attack_steps))
+            info.update(reward_mode=self.reward_mode,reward_audit=self.reward_audit)
             if self.on_episode_end: self.on_episode_end(info)
         return self._obs(cur),float(reward),term,trunc,info
 

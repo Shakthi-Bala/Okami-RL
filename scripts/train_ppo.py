@@ -77,8 +77,10 @@ class Tracker:
         self.practice = target == "genichiro_tutorial"
         self.practice_lives = 1
         self.last_media=time.time()
+        self.recent_audits=deque(maxlen=25)
 
     def on_episode_end(self, info: dict) -> None:
+        if 'reward_audit' in info:self.recent_audits.append(dict(info['reward_audit']))
         row = [f"{time.time():.0f}", info["episode"], info["result"], f"{info['ep_return']:.3f}", info["ep_steps"],
                f"{info['ep_seconds']:.1f}", hex(info["target"] or 0), self.timesteps, info.get("lives_taken", "")]
         self.w.writerow(row); self.f.flush(); self.rows.append([str(x) for x in row])
@@ -152,8 +154,13 @@ class Tracker:
             return
         wr = sum(r == "win" for r in self.recent) / max(1, len(self.recent))
         hrs = (time.time() - self.start) / 3600
+        audit=''
+        if self.recent_audits:
+            averages={key:round(statistics.mean(row[key] for row in self.recent_audits),3)
+                      for key in self.recent_audits[-1]}
+            audit=f' Mean reward components (last {len(self.recent_audits)} episodes): {averages}.'
         safe_notify(f"📈 **Training update** ({hrs:.1f} h this session): {len(self.rows)} episodes, {self.timesteps:,} steps, "
-                    f"win rate last {len(self.recent)}: **{wr:.0%}**, total wins {self.wins}", files=[self.chart()])
+                    f"win rate last {len(self.recent)}: **{wr:.0%}**, total wins {self.wins}"+audit, files=[self.chart()])
 
 
 class Hooks(BaseCallback):

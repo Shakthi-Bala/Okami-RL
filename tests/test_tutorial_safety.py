@@ -5,7 +5,7 @@ import types
 import unittest
 from unittest.mock import patch
 from sekirogym.game import CharacterState
-from sekirogym.envs.tutorial_env import TutorialGuard
+from sekirogym.envs.tutorial_env import TutorialGuard,TutorialGenichiroEnv
 class FakeMemory:
     def __init__(self):
         self._chr_cache={}
@@ -77,4 +77,22 @@ class SafetyTests(unittest.TestCase):
         self.fake.player=dataclasses.replace(self.fake.player,hp=100)
         self.wait()
         self.assertEqual(self.guard.outcome,'loss')
+
+
+class PauseClockTests(unittest.TestCase):
+    def test_learner_pause_does_not_age_the_observed_boss_move(self):
+        from sekirogym.envs.soldier_env import _Track
+        from unittest.mock import Mock
+        env=TutorialGenichiroEnv.__new__(TutorialGenichiroEnv)
+        env.combat_ready=True;env.menu_paused=False
+        env._focus=Mock(return_value=True)
+        env.pad=types.SimpleNamespace(release_all=Mock(),tap=Mock())
+        env.t_track=_Track(action_id=3000,since=95)
+        env.o_track=_Track(action_id=3001,since=96)
+        with patch('sekirogym.envs.tutorial_env.time.perf_counter',side_effect=[100,110]), \
+                patch('sekirogym.envs.tutorial_env.time.sleep'):
+            env._pause(True)
+            env._pause(False)
+        self.assertEqual(env.t_track.update(3000,110),5)
+        self.assertEqual(env.o_track.update(3001,110),4)
 if __name__=='__main__':unittest.main()
