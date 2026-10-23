@@ -31,7 +31,10 @@ def _monitor(shared,stop):
     import numpy as np
     from .recorder import sekiro_region
     templates=np.load(TEMPLATES)
+    print('[menu-monitor] capture worker started',flush=True)
     camera=None
+    failures=0
+    last_status=0.
     while not stop.is_set():
         started=time.monotonic()
         try:
@@ -43,7 +46,12 @@ def _monitor(shared,stop):
             if frame is not None:
                 state,scores=classify_frame(frame,templates)
                 with shared.get_lock():shared[:]=[time.monotonic(),state,*(scores or [-1]*3)]
-        except Exception:
+                if state==-1 and time.monotonic()-last_status>5:
+                    print(f'[menu-monitor] ambiguous frame {frame.shape}, scores={scores}',flush=True)
+                    last_status=time.monotonic()
+        except Exception as exc:
+            failures+=1
+            if failures<=5:print(f'[menu-monitor] capture error: {type(exc).__name__}: {exc}',flush=True)
             camera=None
         stop.wait(max(.01,.05-(time.monotonic()-started)))
 
@@ -79,7 +87,9 @@ class MenuMonitor:
                 if len(self.restarts)>=3:raise RuntimeError('Game-menu capture repeatedly stopped; no transitions accepted')
                 self.process.join(timeout=.1);self.restarts.append(time.monotonic());self._start()
             time.sleep(.02)
-        raise RuntimeError('Game-menu state unavailable/ambiguous; no transitions accepted')
+        with self.shared.get_lock():stamp,state,*scores=self.shared[:]
+        raise RuntimeError(f'Game-menu state unavailable/ambiguous; age={time.monotonic()-stamp:.2f}s, '
+                           f'state={state}, scores={scores}; no transitions accepted')
 
     def close(self):
         self.stop.set();self.process.join(timeout=2)

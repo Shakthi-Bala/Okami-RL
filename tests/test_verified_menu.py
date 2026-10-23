@@ -8,6 +8,13 @@ from sekirogym.envs.tutorial_env import TutorialGenichiroEnv
 
 
 class MenuTests(unittest.TestCase):
+    def test_menu_interactivity_is_proven_before_any_teleport_probe(self):
+        env=TutorialGenichiroEnv.__new__(TutorialGenichiroEnv)
+        events=[]
+        env._pause=lambda state:events.append(('pause',state))
+        env.verify_playable=lambda:events.append(('probe',True)) or dict(opposite=True)
+        self.assertTrue(env.verify_interactive_session()['opposite'])
+        self.assertEqual(events,[('pause',True),('pause',False),('probe',True),('pause',True)])
     def test_transient_stagger_requires_a_successful_retry(self):
         env=TutorialGenichiroEnv.__new__(TutorialGenichiroEnv)
         env.pad=SimpleNamespace(move=Mock(),press=Mock())

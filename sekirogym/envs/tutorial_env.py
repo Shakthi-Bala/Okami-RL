@@ -173,7 +173,7 @@ class TutorialGenichiroEnv(SoldierEnv):
                     last_capture=reading.captured_at
                     if reading.paused==paused:break
                 except RuntimeError:
-                    if time.monotonic()>=until:raise
+                    if time.monotonic()>=until:break
             if reading.paused==paused:
                 self._sync_pause_clock(paused)
                 return
@@ -218,6 +218,15 @@ class TutorialGenichiroEnv(SoldierEnv):
             except RuntimeError as exc:
                 if 'No verified response to opposite stick inputs' not in str(exc) or attempt==2:raise
                 self.pad.move(0,0);self.pad.press('guard');time.sleep(.4)
+
+    def verify_interactive_session(self):
+        # Do not teleport/probe Wolf while the intro can still be moving him.
+        # A visually confirmed menu proves Start is accepted by playable UI.
+        self._pause(True)
+        self._pause(False)
+        proof=self.verify_playable()
+        self._pause(True)
+        return proof
 
     def _probe_opposite_inputs(self):
         """Prove opposite stick inputs produce opposite displacement, in prep only."""
@@ -350,8 +359,7 @@ class TutorialGenichiroEnv(SoldierEnv):
                     CALIBRATION.write_text(json.dumps(dict(handle=BOSS_HANDLE,hp_max=boss.hp_max,
                                                           start=self.start,home=self.home,pid=self.game.mem.pid),indent=2))
                     try:
-                        self.verify_playable()
-                        self._pause(True)
+                        self.verify_interactive_session()
                     except RuntimeError as exc:
                         self.combat_ready=False
                         print(f'[tutorial] awaiting playable input response: {exc}',flush=True)
