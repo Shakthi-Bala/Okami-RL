@@ -96,6 +96,7 @@ def fight(env, model, folder, seconds, assisted):
             with (folder/'states.jsonl').open('w', buffering=1) as states:
                 while time.monotonic()-started < seconds:
                     now = time.monotonic()
+                    env.assert_playing()
                     if env.stop_file.exists():
                         result = 'stopped'
                         break
@@ -215,6 +216,7 @@ def main():
                 if env.guardian:
                     env.guardian.close()
                 SoldierEnv.close(env)
+                if getattr(env,'menu_monitor',None):env.menu_monitor.close()
             try:
                 restore_checkpoint()
                 report['checkpoint_restored'] = True

@@ -92,8 +92,8 @@ class PauseClockTests(unittest.TestCase):
         env.o_track=_Track(action_id=3001,since=96)
         with patch('sekirogym.envs.tutorial_env.time.perf_counter',side_effect=[100,110]), \
                 patch('sekirogym.envs.tutorial_env.time.sleep'):
-            env._pause(True)
-            env._pause(False)
+            env._sync_pause_clock(True)
+            env._sync_pause_clock(False)
         self.assertEqual(env.t_track.update(3000,110),5)
         self.assertEqual(env.o_track.update(3001,110),4)
 if __name__=='__main__':unittest.main()

@@ -18,6 +18,7 @@ from sekirogym.game import SekiroMemory
 from sekirogym.game.memory import find_pid
 from .soldier_env import SoldierEnv, _Track, _dist, _P
 from .combat_reward import combat_reward
+from sekirogym.capture.menu_monitor import MenuMonitor
 
 ROOT=Path(__file__).resolve().parents[2]
 BOSS_HANDLE=0x1000C032
@@ -137,6 +138,8 @@ class TutorialGenichiroEnv(SoldierEnv):
         self.recoveries=0
         self.verified_resets=0
         self.target_handle=BOSS_HANDLE
+        self.menu_monitor=MenuMonitor()
+        self.playable_checks=0
         tracker=getattr(self.on_episode_end,'__self__',None)
         self.stop_file=getattr(tracker,'dir',ROOT/'runs/genichiro_setup')/'STOP'
         self.pad.tap('guard'); time.sleep(.2)
@@ -149,10 +152,25 @@ class TutorialGenichiroEnv(SoldierEnv):
         return True
 
     def _pause(self,paused):
-        if self.combat_ready and self.menu_paused!=paused:
-            if not self._focus():
-                self.pad.release_all()
-                raise RuntimeError('Sekiro could not obtain foreground; no menu input sent')
+        if not self.combat_ready:return
+        if not self._focus():
+            self.pad.release_all()
+            raise RuntimeError('Sekiro could not obtain foreground; no menu input sent')
+        reading=self.menu_monitor.read(after=time.monotonic())
+        for attempt in range(3):
+            self._sync_pause_clock(reading.paused)
+            if reading.paused==paused:return
+            self.pad.release_all()
+            # Explicit release avoids a delayed Timer leaving Start held while
+            # another thread is optimizing or replacing controller state.
+            self.pad.press('start');time.sleep(.08);self.pad.release('start')
+            sent=time.monotonic();time.sleep(.15)
+            reading=self.menu_monitor.read(after=sent)
+        self._sync_pause_clock(reading.paused)
+        if reading.paused!=paused:raise RuntimeError('Verified menu transition failed; no policy steps accepted')
+
+    def _sync_pause_clock(self,paused):
+        if self.menu_paused!=paused:
             now=time.perf_counter()
             if paused:self._pause_clock=now
             elif getattr(self,'_pause_clock',None) is not None:
@@ -162,8 +180,43 @@ class TutorialGenichiroEnv(SoldierEnv):
                 for track in (getattr(self,'t_track',None),getattr(self,'o_track',None)):
                     if track is not None:track.since+=duration
                 self._pause_clock=None
-            self.pad.release_all(); self.pad.tap('start'); time.sleep(.2)
             self.menu_paused=paused
+
+    def assert_playing(self):
+        if not self._focus():
+            self.pad.release_all()
+            raise RuntimeError('Game lost foreground; no transitions accepted')
+        reading=self.menu_monitor.read(timeout=.6)
+        if reading.paused:
+            self.pad.release_all()
+            raise RuntimeError('Unexpected pause menu; refusing to count noncombat transitions')
+        return reading
+
+    def verify_playable(self):
+        """Prove opposite stick inputs produce opposite displacement, in prep only."""
+        if not self.guardian or not self.guardian.protected:
+            raise RuntimeError('Playable-input check requires preparation protection')
+        self._pause(False)
+        self.pad.press('guard')
+        points=[]
+        try:
+            me=self.game.read_player()
+            if not me:raise RuntimeError('Player unavailable during input verification')
+            points.append(me)
+            for direction in (1.,-1.):
+                self.assert_playing()
+                self.pad.move(direction,0);time.sleep(.3);self.pad.move(0,0)
+                point=self.game.read_player()
+                if not point:raise RuntimeError('Player disappeared during input verification')
+                points.append(point)
+        finally:self.pad.move(0,0)
+        a=(points[1].x-points[0].x,points[1].z-points[0].z)
+        b=(points[2].x-points[1].x,points[2].z-points[1].z)
+        la=(a[0]**2+a[1]**2)**.5;lb=(b[0]**2+b[1]**2)**.5
+        opposite=la>.08 and lb>.08 and a[0]*b[0]+a[1]*b[1]<-.3*la*lb
+        if not opposite:raise RuntimeError(f'No verified response to opposite stick inputs: {a}, {b}')
+        self.playable_checks+=1
+        return dict(right_displacement=la,left_displacement=lb,opposite=True)
 
     def _save_setup_diagnostic(self,reason):
         folder=self.stop_file.parent/'diagnostics'
@@ -194,6 +247,7 @@ class TutorialGenichiroEnv(SoldierEnv):
         subprocess.Popen([str(GAME_EXE)],cwd=GAME_EXE.parent)
         self.recoveries+=1
         self.combat_ready=self.menu_paused=False
+        self._pause_clock=None
         deadline=time.monotonic()+240
         diagnostic_after=time.monotonic()+45
         diagnostic_saved=False
@@ -254,7 +308,13 @@ class TutorialGenichiroEnv(SoldierEnv):
                     CALIBRATION.parent.mkdir(parents=True,exist_ok=True)
                     CALIBRATION.write_text(json.dumps(dict(handle=BOSS_HANDLE,hp_max=boss.hp_max,
                                                           start=self.start,home=self.home,pid=self.game.mem.pid),indent=2))
-                    self._pause(True)
+                    try:
+                        self.verify_playable()
+                        self._pause(True)
+                    except RuntimeError as exc:
+                        self.combat_ready=False
+                        print(f'[tutorial] awaiting playable input response: {exc}',flush=True)
+                        time.sleep(.2);continue
                     self.need_restart=False
                     print('[tutorial] combat acquired; reset position recorded',flush=True)
                     return
@@ -330,6 +390,15 @@ class TutorialGenichiroEnv(SoldierEnv):
         if not cur[0] or not cur[1] or not cur[2]:
             self.need_restart=True
             raise RuntimeError(f'Reset lock-on verification failed: player={cur[0]}, boss={cur[1]}, target={self.game.target_handle()}')
+        input_proof=self.verify_playable()
+        # The probe is preparation, outside the learned episode. Restore its
+        # displacement/stats and capture a fresh initial observation.
+        self.game.set_player_position(*self.start)
+        self.game.set_hp_posture(self.game.player_ins(),me.hp_max,me.posture_max)
+        self.game.set_hp_posture(self.target_ins,boss.hp_max,boss.posture_max)
+        time.sleep(.1)
+        cur=self._read()
+        if not cur[2]:raise RuntimeError('Lock-on lost after playable-input verification')
         self.guardian.outcome=None
         self.guardian.terminal_player=None
         self.guardian.life_events=0
@@ -348,12 +417,13 @@ class TutorialGenichiroEnv(SoldierEnv):
         self.reward_audit=dict(posture_credit=0.,hp_credit=0.,hp_loss_cost=0.,
                                recovery_cost=0.,other_cost=0.,boundary_adjustment=0.)
         self.attack_steps=self.known_attack_steps=0
-        return self._obs(cur),dict(target=BOSS_HANDLE,practice_only=True)
+        return self._obs(cur),dict(target=BOSS_HANDLE,practice_only=True,input_proof=input_proof)
 
     def step(self,action):
         if not self.guardian.thread.is_alive(): raise RuntimeError('Tutorial monitor stopped')
         if self.menu_paused:
             self._pause(False); self.prev=self._read(); self.t_next=time.perf_counter()+self.dt
+        self.assert_playing()
         self.guardian.protected=False
         before=self.guardian.outcome
         if not before and self.game.target_handle()!=BOSS_HANDLE and self.steps%10==0:
@@ -437,4 +507,5 @@ class TutorialGenichiroEnv(SoldierEnv):
         except RuntimeError:self.pad.release_all()
         finally:
             if self.guardian:self.guardian.close()
+            if getattr(self,'menu_monitor',None):self.menu_monitor.close()
             super().close()

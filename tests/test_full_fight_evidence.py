@@ -101,6 +101,7 @@ class EvidenceTests(unittest.TestCase):
             def _new_session(self): pass
             def reset(self):self._new_session()
             def _pause(self,value): pass
+            def assert_playing(self): pass
             def _read(self):
                 from sekirogym.game import CharacterState
                 # 50 HP is well below the training environment's 70% cutoff.

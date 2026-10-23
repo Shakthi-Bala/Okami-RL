@@ -1,0 +1,127 @@
+"""Verify actual menu, movement, attacks and defensive effects before PPO."""
+import argparse
+from dataclasses import asdict
+import json
+import math
+from pathlib import Path
+import subprocess
+import sys
+import time
+
+ROOT=Path(__file__).resolve().parents[1]
+sys.path.insert(0,str(ROOT))
+
+
+def main():
+    ap=argparse.ArgumentParser(description=__doc__)
+    ap.add_argument('--output',type=Path,required=True)
+    ap.add_argument('--deadline-epoch',type=float,required=True)
+    args=ap.parse_args()
+    from sekirogym.envs.tutorial_env import TutorialGenichiroEnv,restore_checkpoint
+    from sekirogym.capture import RollingRecorder
+    from sekirogym.utils import notify
+    args.output.mkdir(parents=True,exist_ok=True)
+    report=dict(started=time.time(),deadline=args.deadline_epoch,passed=False,
+                scripted_diagnostics=True,full_victory_verified=False,cycles=[],trials=[])
+    env=None;rec=None
+    class Listener:
+        dir=args.output
+        def on_end(self,info):pass
+    listener=Listener()
+    def save():
+        (args.output/'validation.json').write_text(json.dumps(report,indent=2))
+    def check_time():
+        if time.time()>args.deadline_epoch or (args.output/'STOP').exists():
+            raise RuntimeError('Validation deadline/stop reached')
+    def post(message,files=None):
+        print(message,flush=True)
+        try:notify(message,files=files)
+        except Exception as exc:print(f'[discord] {type(exc).__name__}',flush=True)
+    try:
+        rec=RollingRecorder(seconds=8,fps=24,width=1280,audio_dir=args.output/'audio')
+        env=TutorialGenichiroEnv(practice_lives=1,loss_hp_fraction=.5,max_seconds=20,
+                                reward_mode='net-posture',on_episode_end=listener.on_end)
+        obs,info=env.reset()
+        report['initial_input_proof']=info['input_proof'];save()
+        env.guardian.protected=True
+        for cycle in range(3):
+            check_time()
+            env._pause(True)
+            paused=env.menu_monitor.read(after=time.monotonic()).paused
+            # Reproduce the historical bookkeeping disagreement deliberately.
+            env.menu_paused=False
+            env._pause(False)
+            clear=not env.menu_monitor.read(after=time.monotonic()).paused
+            proof=env.verify_playable()
+            report['cycles'].append(dict(paused_verified=paused,resumed_verified=clear,**proof))
+            save()
+        post('Control preflight: three actual menu pause/resume cycles and opposite stick responses verified. No PPO steps counted yet.')
+        for mode in ('attack','guard','deflect','deflect','guard','deflect'):
+            check_time()
+            obs,info=env.reset()
+            env.guardian.protected=True
+            me,boss=env.prev[:2]
+            dx,dz=me.x-boss.x,me.z-boss.z
+            distance=max(math.hypot(dx,dz),.01)
+            env.game.set_player_position(boss.x+1.8*dx/distance,boss.y+.15,boss.z+1.8*dz/distance)
+            time.sleep(.1)
+            env.prev=env._read();env.t_next=time.perf_counter()+env.dt
+            env.guardian.protected=False
+            rec._ensure_alive()
+            min_hp=min_post=1.;events=[]
+            action=1 if mode=='attack' else 3 if mode=='guard' else 2
+            ticks=60 if mode=='attack' else 200
+            with (args.output/f'trial_{len(report["trials"])+1}.jsonl').open('w',buffering=1) as states:
+                for tick in range(ticks):
+                    check_time();before=env.prev
+                    obs,reward,term,trunc,step=env.step(action)
+                    player,target=env.prev[:2]
+                    if target:
+                        min_hp=min(min_hp,target.hp/target.hp_max)
+                        min_post=min(min_post,target.posture/target.posture_max)
+                    if player and target and before[0] and before[1]:
+                        post_drop=before[1].posture-target.posture
+                        hp_drop=before[0].hp-player.hp
+                        if post_drop>0 or hp_drop>0:
+                            events.append(dict(tick=tick,boss_posture_drop=post_drop,player_hp_drop=hp_drop,
+                                               boss_action=target.action_id))
+                    states.write(json.dumps(dict(tick=tick,action=action,player=asdict(player) if player else None,
+                                                 boss=asdict(target) if target else None,reward=reward))+'\n')
+                    if term or trunc:break
+                else:
+                    env.guardian.protected=True;env._pause(True)
+            env.guardian.protected=True;env._pause(True)
+            useful=sum(e['boss_posture_drop']>0 and e['player_hp_drop']==0 for e in events)
+            row=dict(mode=mode,steps=tick+1,peak_hp_damage=1-min_hp,peak_posture_pressure=1-min_post,
+                     defensive_posture_events=useful,events=events,result=step.get('result','trial_limit'),
+                     input_proof=info['input_proof'])
+            report['trials'].append(row);save()
+            print('[validation] '+json.dumps({k:v for k,v in row.items() if k not in ('events','input_proof')}),flush=True)
+            if mode=='attack' or len(report['trials']) in (3,6):
+                video=rec.save_mp4(args.output/f'trial_{len(report["trials"])}.mp4')
+                gif=rec.save_gif(args.output/f'trial_{len(report["trials"])}.gif',caption=f'{mode}: scripted control validation, not learned victory')
+                post(f'Scripted {mode} validation: boss HP damage {row["peak_hp_damage"]:.1%}, '
+                     f'posture pressure {row["peak_posture_pressure"]:.1%}, defensive posture events {useful}. '
+                     'These events are beneficial defense evidence; perfect deflections require video review.',
+                     files=[p for p in (video,gif) if p])
+        attack_ok=any(t['mode']=='attack' and t['peak_hp_damage']>0 for t in report['trials'])
+        defenses=[t for t in report['trials'] if t['mode']=='deflect']
+        defense_ok=sum(t['defensive_posture_events']>0 for t in defenses)>=2
+        report.update(attack_effect_verified=attack_ok,repeatable_defensive_effect=defense_ok,
+                      passed=attack_ok and defense_ok)
+        post(f'Control validation finished. Attack effect: {attack_ok}; repeated defensive posture effect: {defense_ok}. '
+             'No perfect-deflect or boss-victory claims. PPO allowed only when both pass.')
+    except Exception as exc:
+        report['error']=f'{type(exc).__name__}: {exc}'
+        post('Control validation did not pass: '+report['error'])
+    finally:
+        if env:
+            try:env.close()
+            except Exception as exc:report['close_error']=str(exc)
+        if rec:rec.close()
+        try:restore_checkpoint();report['checkpoint_restored']=True
+        except Exception as exc:report['restore_error']=str(exc)
+        report['finished']=time.time();save()
+
+
+if __name__=='__main__':main()
