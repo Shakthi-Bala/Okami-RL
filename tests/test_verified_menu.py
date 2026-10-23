@@ -8,6 +8,16 @@ from sekirogym.envs.tutorial_env import TutorialGenichiroEnv
 
 
 class MenuTests(unittest.TestCase):
+    def test_transient_stagger_requires_a_successful_retry(self):
+        env=TutorialGenichiroEnv.__new__(TutorialGenichiroEnv)
+        env.pad=SimpleNamespace(move=Mock(),press=Mock())
+        env._probe_opposite_inputs=Mock(side_effect=[RuntimeError('No verified response to opposite stick inputs'),
+                                                   dict(opposite=True)])
+        with patch('sekirogym.envs.tutorial_env.time.sleep'):
+            proof=env.verify_playable()
+        self.assertEqual(proof['attempts'],2)
+        self.assertTrue(proof['opposite'])
+
     def test_recorded_inventory_menu_and_active_combat_are_separated(self):
         templates=np.load(TEMPLATES)
         folder=TEMPLATES.parent

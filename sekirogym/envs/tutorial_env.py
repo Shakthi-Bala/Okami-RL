@@ -197,6 +197,18 @@ class TutorialGenichiroEnv(SoldierEnv):
         return self.menu_monitor.read(**kwargs)
 
     def verify_playable(self):
+        # A boss hit can briefly stagger Wolf despite preparation HP refills.
+        # Retry the same measured challenge; never accept a missing response.
+        for attempt in range(3):
+            try:
+                proof=self._probe_opposite_inputs()
+                proof['attempts']=attempt+1
+                return proof
+            except RuntimeError as exc:
+                if 'No verified response to opposite stick inputs' not in str(exc) or attempt==2:raise
+                self.pad.move(0,0);self.pad.press('guard');time.sleep(.4)
+
+    def _probe_opposite_inputs(self):
         """Prove opposite stick inputs produce opposite displacement, in prep only."""
         if not self.guardian or not self.guardian.protected:
             raise RuntimeError('Playable-input check requires preparation protection')

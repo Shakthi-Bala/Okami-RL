@@ -42,7 +42,7 @@ def main():
         passed=False
         for attempt in range(1,3):
             if time.time()+5*60>=args.deadline_epoch or stop.exists():break
-            output=folder/f'control_validation_{attempt}'
+            output=folder/f'control_validation_{state["session"]}_{attempt}'
             bound=min(time.time()+20*60,args.deadline_epoch-120)
             run([sys.executable,'-u',str(ROOT/'scripts/validate_controls.py'),'--output',str(output),
                  '--deadline-epoch',str(bound)],f'validation_{attempt}',bound+30)

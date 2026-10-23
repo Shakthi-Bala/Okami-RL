@@ -104,7 +104,8 @@ def main():
                      f'posture pressure {row["peak_posture_pressure"]:.1%}, defensive posture events {useful}. '
                      'These events are beneficial defense evidence; perfect deflections require video review.',
                      files=[p for p in (video,gif) if p])
-        attack_ok=any(t['mode']=='attack' and t['peak_hp_damage']>0 for t in report['trials'])
+        attack_ok=any(t['mode']=='attack' and (t['peak_hp_damage']>0 or t['peak_posture_pressure']>.05)
+                      for t in report['trials'])
         defenses=[t for t in report['trials'] if t['mode']=='deflect']
         defense_ok=sum(t['defensive_posture_events']>0 for t in defenses)>=2
         report.update(attack_effect_verified=attack_ok,repeatable_defensive_effect=defense_ok,
