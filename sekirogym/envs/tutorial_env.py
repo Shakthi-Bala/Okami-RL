@@ -138,7 +138,7 @@ class TutorialGenichiroEnv(SoldierEnv):
         self.recoveries=0
         self.verified_resets=0
         self.target_handle=BOSS_HANDLE
-        self.menu_monitor=MenuMonitor()
+        self.menu_monitor=None
         self.playable_checks=0
         tracker=getattr(self.on_episode_end,'__self__',None)
         self.stop_file=getattr(tracker,'dir',ROOT/'runs/genichiro_setup')/'STOP'
@@ -156,7 +156,7 @@ class TutorialGenichiroEnv(SoldierEnv):
         if not self._focus():
             self.pad.release_all()
             raise RuntimeError('Sekiro could not obtain foreground; no menu input sent')
-        reading=self.menu_monitor.read(after=time.monotonic())
+        reading=self._menu_read(after=time.monotonic())
         for attempt in range(3):
             self._sync_pause_clock(reading.paused)
             if reading.paused==paused:return
@@ -165,7 +165,7 @@ class TutorialGenichiroEnv(SoldierEnv):
             # another thread is optimizing or replacing controller state.
             self.pad.press('start');time.sleep(.08);self.pad.release('start')
             sent=time.monotonic();time.sleep(.15)
-            reading=self.menu_monitor.read(after=sent)
+            reading=self._menu_read(after=sent)
         self._sync_pause_clock(reading.paused)
         if reading.paused!=paused:raise RuntimeError('Verified menu transition failed; no policy steps accepted')
 
@@ -186,11 +186,15 @@ class TutorialGenichiroEnv(SoldierEnv):
         if not self._focus():
             self.pad.release_all()
             raise RuntimeError('Game lost foreground; no transitions accepted')
-        reading=self.menu_monitor.read(timeout=.6)
+        reading=self._menu_read(timeout=.6)
         if reading.paused:
             self.pad.release_all()
             raise RuntimeError('Unexpected pause menu; refusing to count noncombat transitions')
         return reading
+
+    def _menu_read(self,**kwargs):
+        if self.menu_monitor is None:self.menu_monitor=MenuMonitor()
+        return self.menu_monitor.read(**kwargs)
 
     def verify_playable(self):
         """Prove opposite stick inputs produce opposite displacement, in prep only."""
@@ -241,6 +245,7 @@ class TutorialGenichiroEnv(SoldierEnv):
 
     def _new_session(self):
         if self.guardian: self.guardian.close(); self.guardian=None
+        if self.menu_monitor:self.menu_monitor.close();self.menu_monitor=None
         self.pad.release_all()
         self.game.close()
         restore_checkpoint()
