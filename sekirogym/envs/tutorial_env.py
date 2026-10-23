@@ -164,8 +164,19 @@ class TutorialGenichiroEnv(SoldierEnv):
             # Explicit release avoids a delayed Timer leaving Start held while
             # another thread is optimizing or replacing controller state.
             self.pad.press('start');time.sleep(.08);self.pad.release('start')
-            sent=time.monotonic();time.sleep(.15)
-            reading=self._menu_read(after=sent)
+            sent=time.monotonic()
+            until=sent+2.5
+            last_capture=sent
+            while time.monotonic()<until:
+                try:
+                    reading=self._menu_read(after=last_capture,timeout=min(.6,until-time.monotonic()))
+                    last_capture=reading.captured_at
+                    if reading.paused==paused:break
+                except RuntimeError:
+                    if time.monotonic()>=until:raise
+            if reading.paused==paused:
+                self._sync_pause_clock(paused)
+                return
         self._sync_pause_clock(reading.paused)
         if reading.paused!=paused:raise RuntimeError('Verified menu transition failed; no policy steps accepted')
 
@@ -215,6 +226,16 @@ class TutorialGenichiroEnv(SoldierEnv):
         self._pause(False)
         self.pad.press('guard')
         points=[]
+        origin=self.game.read_player()
+        if not origin:raise RuntimeError('Player unavailable during input verification')
+        # Keep the boss out of sword range while testing input delivery. Both
+        # teleports are preparation-only, and the caller's position is restored.
+        dx,dz=self.start[0]-self.home[0],self.start[2]-self.home[2]
+        distance=max((dx*dx+dz*dz)**.5,.01)
+        self.game.set_position(self.target_ins,*self.home)
+        self.game.set_player_position(self.home[0]+6*dx/distance,self.home[1]+.15,
+                                      self.home[2]+6*dz/distance)
+        time.sleep(.6)  # Let physics settle after the preparation teleport.
         try:
             me=self.game.read_player()
             if not me:raise RuntimeError('Player unavailable during input verification')
@@ -225,7 +246,10 @@ class TutorialGenichiroEnv(SoldierEnv):
                 point=self.game.read_player()
                 if not point:raise RuntimeError('Player disappeared during input verification')
                 points.append(point)
-        finally:self.pad.move(0,0)
+        finally:
+            self.pad.move(0,0)
+            self.game.set_player_position(origin.x,origin.y,origin.z)
+            self.game.set_position(self.target_ins,*self.home)
         a=(points[1].x-points[0].x,points[1].z-points[0].z)
         b=(points[2].x-points[1].x,points[2].z-points[1].z)
         la=(a[0]**2+a[1]**2)**.5;lb=(b[0]**2+b[1]**2)**.5

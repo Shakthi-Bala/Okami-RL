@@ -26,6 +26,12 @@ class MenuTests(unittest.TestCase):
             self.assertIsNotNone(frame)
             self.assertEqual(classify_frame(frame,templates)[0],expected)
 
+    def test_fading_menu_is_ambiguous_instead_of_playing(self):
+        templates=np.load(TEMPLATES)
+        frame=cv2.imread(str(TEMPLATES.parent/'menu_holdout.jpg'))
+        faded=cv2.convertScaleAbs(frame,alpha=.45)
+        self.assertEqual(classify_frame(faded,templates)[0],-1)
+
     def test_resume_uses_actual_state_even_when_bookkeeping_says_playing(self):
         env=TutorialGenichiroEnv.__new__(TutorialGenichiroEnv)
         env.combat_ready=True;env.menu_paused=False;env._focus=Mock(return_value=True)

@@ -20,7 +20,9 @@ def classify_frame(frame,templates):
         scores.append(float(cv2.matchTemplate(patch,reference,cv2.TM_CCOEFF_NORMED)[0,0]))
         errors.append(float(np.abs(patch.astype(float)-reference).mean()))
     if all(s>.82 and e<12 for s,e in zip(scores,errors)):return 1,scores
-    if sum(s<.5 or e>22 for s,e in zip(scores,errors))>=2:return 0,scores
+    # A fading menu retains its geometry even when its brightness changes.
+    # Treat that as ambiguous, not as proof that gameplay has resumed.
+    if sum(s<.5 for s in scores)>=2:return 0,scores
     return -1,scores
 
 
