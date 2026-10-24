@@ -163,7 +163,10 @@ class TutorialGenichiroEnv(SoldierEnv):
             self.pad.release_all()
             # Explicit release avoids a delayed Timer leaving Start held while
             # another thread is optimizing or replacing controller state.
-            self.pad.press('start');time.sleep(.08);self.pad.release('start')
+            # Give the game a neutral frame and a longer pulse: short 80 ms
+            # presses were intermittently missed during the live control gate.
+            time.sleep(.1)
+            self.pad.press('start');time.sleep(.25);self.pad.release('start')
             sent=time.monotonic()
             until=sent+2.5
             last_capture=sent
