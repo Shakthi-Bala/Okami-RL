@@ -164,9 +164,13 @@ class TutorialGenichiroEnv(SoldierEnv):
             self._sync_pause_clock(reading.paused)
             if reading.paused==paused:return
             self.pad.release_all()
+            # Releasing defense throughout retries lets the boss chain hits
+            # and keep Wolf unable to open the menu. Guard while requesting
+            # pause, then release it as soon as the menu is confirmed.
+            if paused:self.pad.press('guard')
             # Explicit release avoids a delayed Timer leaving Start held while
             # another thread is optimizing or replacing controller state.
-            # Give the game a neutral frame and a longer pulse: short 80 ms
+            # Give Start a released interval and a longer pulse: short 80 ms
             # presses were intermittently missed during the live control gate.
             time.sleep(.1)
             self.pad.press('start');time.sleep(.25);self.pad.release('start')
@@ -181,6 +185,7 @@ class TutorialGenichiroEnv(SoldierEnv):
                 except RuntimeError:
                     if time.monotonic()>=until:break
             if reading.paused==paused:
+                if paused:self.pad.release('guard')
                 self._sync_pause_clock(paused)
                 return
             me=self.game.read_player()
@@ -190,6 +195,7 @@ class TutorialGenichiroEnv(SoldierEnv):
                   f'boss_action={boss.action_id if boss else None}, scores={reading.scores}',flush=True)
         self._sync_pause_clock(reading.paused)
         if reading.paused!=paused:
+            self.pad.release_all()
             self._save_setup_diagnostic('pause_open_failed' if paused else 'pause_close_failed')
             raise RuntimeError(f'Verified menu transition failed: requested_paused={paused}, '
                                f'observed_paused={reading.paused}, scores={reading.scores}; no policy steps accepted')
@@ -552,7 +558,7 @@ class TutorialGenichiroEnv(SoldierEnv):
         self.ep_return+=reward
         self.prev=cur
         if term or trunc:
-            self.guardian.protected=True; self.pad.release_all(); self._pause(True)
+            self.guardian.protected=True; self.pad.release_all()
             info.update(result=outcome,episode=self.episode,ep_return=self.ep_return,ep_steps=self.steps,
                         ep_seconds=time.time()-self.ep_start,lives_taken=self.guardian.life_events,recoveries=self.recoveries)
             info.update(action_counts=self.action_counts,lock_fraction=self.locked_steps/max(1,self.steps),
@@ -560,6 +566,8 @@ class TutorialGenichiroEnv(SoldierEnv):
                         attack_id_coverage=self.known_attack_steps/max(1,self.attack_steps))
             info.update(reward_mode=self.reward_mode,reward_audit=self.reward_audit)
             if self.on_episode_end: self.on_episode_end(info)
+            # Capture policy footage before a potentially long menu wait.
+            self._pause(True)
         return self._obs(cur),float(reward),term,trunc,info
 
     def pause(self):

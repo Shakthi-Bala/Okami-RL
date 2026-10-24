@@ -10,7 +10,7 @@ from sekirogym.envs.tutorial_env import TutorialGenichiroEnv
 
 
 class MenuTests(unittest.TestCase):
-    def test_damage_during_menu_transition_remains_in_combat_reward(self):
+    def _combat_env(self):
         from sekirogym.game import CharacterState
         from sekirogym.envs.tutorial_env import BOSS_HANDLE
         env=TutorialGenichiroEnv.__new__(TutorialGenichiroEnv)
@@ -31,6 +31,24 @@ class MenuTests(unittest.TestCase):
         env.locked_steps=env.engaged_steps=env.attack_steps=env.known_attack_steps=0
         env.action_vocab=();env.loss_hp_fraction=.35;env.max_steps=600
         env.start=env.home=(0,0,0);env.zone=boss;env.leash=45;env.ep_return=0
+        return env
+
+    def test_episode_media_is_requested_before_waiting_for_pause(self):
+        env=self._combat_env()
+        env.menu_paused=False;env.loss_hp_fraction=.9
+        env.episode=1;env.ep_start=0;env.recoveries=1
+        env.pad=SimpleNamespace(release_all=Mock())
+        events=[]
+        env.on_episode_end=lambda info:events.append(('capture',info['result']))
+        env._pause=lambda paused:events.append(('pause',paused))
+        with patch('sekirogym.envs.tutorial_env.time.perf_counter',side_effect=itertools.count(1)):
+            env.t_next=0
+            _,_,terminated,_,_=env.step(0)
+        self.assertTrue(terminated)
+        self.assertEqual(events,[('capture','loss'),('pause',True)])
+
+    def test_damage_during_menu_transition_remains_in_combat_reward(self):
+        env=self._combat_env()
         with patch('sekirogym.envs.tutorial_env.time.perf_counter',side_effect=itertools.count(1)):
             _,reward,terminated,truncated,info=env.step(0)
         self.assertFalse(terminated or truncated)
