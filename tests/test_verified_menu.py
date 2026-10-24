@@ -3,11 +3,21 @@ from unittest.mock import Mock,patch
 from types import SimpleNamespace
 import numpy as np
 import cv2
-from sekirogym.capture.menu_monitor import classify_frame,TEMPLATES,MenuReading
+from sekirogym.capture.menu_monitor import classify_frame,TEMPLATES,MenuReading,StableMenuState
 from sekirogym.envs.tutorial_env import TutorialGenichiroEnv
 
 
 class MenuTests(unittest.TestCase):
+    def test_menu_state_requires_stability_and_resets_on_ambiguity(self):
+        stable=StableMenuState()
+        self.assertEqual(stable.update(0,10),-1)
+        self.assertEqual(stable.update(0,10.2),-1)
+        self.assertEqual(stable.update(0,10.4),0)
+        self.assertEqual(stable.update(1,10.5),-1)
+        self.assertEqual(stable.update(-1,10.7),-1)
+        self.assertEqual(stable.update(1,10.8),-1)
+        self.assertEqual(stable.update(1,11.2),1)
+
     def test_menu_interactivity_is_proven_before_any_teleport_probe(self):
         env=TutorialGenichiroEnv.__new__(TutorialGenichiroEnv)
         events=[]

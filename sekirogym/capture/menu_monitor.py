@@ -8,6 +8,22 @@ TEMPLATES=Path(__file__).resolve().parents[2]/'docs/calibration/pause_menu.npz'
 ROIS=((30,80,30,105),(15,80,850,945),(485,525,790,940))
 
 
+class StableMenuState:
+    """Reject animation frames until the same state persists for 300 ms."""
+    def __init__(self):
+        self.candidate=-1
+        self.since=0.
+
+    def update(self,state,now):
+        if state not in (0,1):
+            self.candidate=-1
+            return -1
+        if state!=self.candidate:
+            self.candidate=state;self.since=now
+            return -1
+        return state if now-self.since>=.3 else -1
+
+
 def classify_frame(frame,templates):
     import cv2
     import numpy as np
@@ -37,6 +53,7 @@ def _monitor(shared,stop):
     camera=None
     failures=0
     last_status=0.
+    stable=StableMenuState()
     while not stop.is_set():
         started=time.monotonic()
         try:
@@ -46,7 +63,8 @@ def _monitor(shared,stop):
             if camera is None:camera=dxcam.create(output_color='BGR')
             frame=camera.grab(region=region,new_frame_only=False)
             if frame is not None:
-                state,scores=classify_frame(frame,templates)
+                raw_state,scores=classify_frame(frame,templates)
+                state=stable.update(raw_state,time.monotonic())
                 with shared.get_lock():shared[:]=[time.monotonic(),state,*(scores or [-1]*3)]
                 if state==-1 and time.monotonic()-last_status>5:
                     import cv2
