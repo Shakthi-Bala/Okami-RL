@@ -8,6 +8,51 @@ from sekirogym.training_health import optimization_record, practice_milestone
 
 
 class TrainingHealthTests(unittest.TestCase):
+    def test_real_ppo_updates_survive_failed_menu_pause_and_reset_vector_state(self):
+        import gymnasium as gym
+        import numpy as np
+        from stable_baselines3 import PPO
+        from scripts.train_ppo import Hooks
+        from unittest.mock import Mock,patch
+
+        class ControlEnvironment(gym.Env):
+            target_name='genichiro_tutorial'
+            lives=1
+            observation_space=gym.spaces.Box(-1,1,(48,),dtype=np.float32)
+            action_space=gym.spaces.Discrete(10)
+            def __init__(self):
+                self.closed=False;self.resets=0;self.steps=0;self.pauses=0;self.recoveries=0
+            def reset(self,*,seed=None,options=None):
+                super().reset(seed=seed)
+                self.resets+=1;self.closed=False
+                return np.full(48,self.resets/10,dtype=np.float32),{}
+            def step(self,action):
+                if self.closed:raise AssertionError('Policy acted before vector reset')
+                self.steps+=1
+                return np.full(48,self.resets/10,dtype=np.float32),.1,False,False,{}
+            def pause(self):
+                self.pauses+=1
+                if self.pauses==1:raise RuntimeError('Menu input rejected')
+            def quiesce_for_recovery(self):
+                self.closed=True;self.recoveries+=1
+
+        with tempfile.TemporaryDirectory() as directory,patch('scripts.train_ppo.safe_notify'):
+            env=ControlEnvironment()
+            model=PPO('MlpPolicy',env,n_steps=8,batch_size=8,n_epochs=1,
+                      policy_kwargs=dict(net_arch=[8]),device='cpu',seed=17)
+            hooks=Hooks(env,SimpleNamespace(rec=SimpleNamespace(_ensure_alive=Mock())),
+                        Path(directory),time.time()+60)
+            model.learn(total_timesteps=16,callback=hooks)
+            self.assertEqual(model._n_updates,2)
+            self.assertEqual(env.steps,16)
+            self.assertEqual(env.recoveries,1)
+            self.assertEqual(env.resets,2)
+            self.assertFalse(hooks.pending_control_recovery)
+            self.assertTrue(np.allclose(model._last_obs,.2))
+            self.assertTrue((Path(directory)/'latest.zip').exists())
+            record=json.loads((Path(directory)/'optimization.jsonl').read_text())
+            self.assertEqual(record['timesteps'],8)
+
     def test_optimization_ignores_missing_and_nonfinite_metrics(self):
         record = optimization_record({'train/approx_kl': .02, 'train/value_loss': float('nan'),
                                       'train/explained_variance': float('-inf'), 'other': 1}, 512)

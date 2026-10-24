@@ -55,6 +55,34 @@ class MenuTests(unittest.TestCase):
         self.assertEqual(info['took_hp'],.25)
         self.assertAlmostEqual(reward,-1.002)
 
+    def test_completed_episode_is_returned_when_its_menu_pause_fails(self):
+        env=self._combat_env()
+        env.menu_paused=False;env.loss_hp_fraction=.9
+        env.episode=1;env.ep_start=0;env.recoveries=1
+        env.pad=SimpleNamespace(release_all=Mock())
+        env.on_episode_end=Mock();env._pause=Mock(side_effect=RuntimeError('Menu rejected'))
+        with patch('sekirogym.envs.tutorial_env.time.perf_counter',side_effect=itertools.count(1)):
+            env.t_next=0
+            _,_,terminated,_,info=env.step(0)
+        self.assertTrue(terminated)
+        self.assertEqual(info['result'],'loss')
+        self.assertTrue(info['control_recovery_required'])
+        self.assertTrue(env.need_restart)
+        env.on_episode_end.assert_called_once()
+
+    def test_quiesce_closes_memory_and_capture_before_restoring_save(self):
+        env=TutorialGenichiroEnv.__new__(TutorialGenichiroEnv)
+        events=[]
+        env.pad=SimpleNamespace(release_all=lambda:events.append('inputs'))
+        env.guardian=SimpleNamespace(close=lambda:events.append('guardian'))
+        env.menu_monitor=SimpleNamespace(close=lambda:events.append('capture'))
+        env.game=SimpleNamespace(close=lambda:events.append('memory'))
+        with patch('sekirogym.envs.tutorial_env.restore_checkpoint',side_effect=lambda:events.append('restore')):
+            env.quiesce_for_recovery()
+        self.assertEqual(events,['inputs','guardian','capture','memory','restore'])
+        self.assertTrue(env.need_restart)
+        self.assertFalse(env.combat_ready or env.menu_paused)
+
     def test_menu_state_requires_stability_and_resets_on_ambiguity(self):
         stable=StableMenuState()
         self.assertEqual(stable.update(0,10),-1)

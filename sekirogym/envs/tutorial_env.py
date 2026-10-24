@@ -562,8 +562,24 @@ class TutorialGenichiroEnv(SoldierEnv):
             info.update(reward_mode=self.reward_mode,reward_audit=self.reward_audit)
             if self.on_episode_end: self.on_episode_end(info)
             # Capture policy footage before a potentially long menu wait.
-            self._pause(True)
+            try:self._pause(True)
+            except RuntimeError as exc:
+                # The fight transition is valid even if its subsequent menu
+                # request fails. Return it, then let Gym reset from the file
+                # checkpoint without throwing away the learner's rollout.
+                self.pad.release_all();self.need_restart=True
+                info['control_recovery_required']=True
+                print(f'[tutorial] completed episode requires checkpoint recovery: {exc}',flush=True)
         return self._obs(cur),float(reward),term,trunc,info
+
+    def quiesce_for_recovery(self):
+        """Stop simulation after failed pause, preserving the collected rollout."""
+        self.pad.release_all()
+        if self.guardian:self.guardian.close();self.guardian=None
+        if self.menu_monitor:self.menu_monitor.close();self.menu_monitor=None
+        self.game.close()
+        restore_checkpoint()
+        self.need_restart=True;self.combat_ready=False;self.menu_paused=False
 
     def pause(self):
         # PPO optimization pauses simulation mid-episode. Keep its accumulated

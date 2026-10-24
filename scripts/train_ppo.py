@@ -21,6 +21,7 @@ sys.path.insert(0, str(ROOT))
 import matplotlib  # noqa: E402
 matplotlib.use("Agg")
 import matplotlib.pyplot as plt  # noqa: E402
+import numpy as np  # noqa: E402
 from stable_baselines3 import PPO  # noqa: E402
 from stable_baselines3.common.callbacks import BaseCallback  # noqa: E402
 
@@ -170,6 +171,7 @@ class Hooks(BaseCallback):
         self.last_ckpt = 0
         self.started = False
         self.pending_milestone = None
+        self.pending_control_recovery = False
         self.milestone_path = self.dir / 'milestone_policy.json'
         try:
             self.most_lives = int(json.loads(self.milestone_path.read_text())['lives_taken'])
@@ -202,7 +204,14 @@ class Hooks(BaseCallback):
         return True
 
     def _on_rollout_end(self) -> None:
-        self.env.pause()  # hold guard while PPO updates
+        try:self.env.pause()
+        except RuntimeError as exc:
+            if self.env.target_name!='genichiro_tutorial':raise
+            self.env.quiesce_for_recovery()
+            self.pending_control_recovery=True
+            print(f'[train] pause failed; simulation closed safely, preserving completed rollout: {exc}',flush=True)
+            safe_notify('Menu pause failed. The game was closed and the verified checkpoint restored. '
+                        'PPO will update from the completed combat rollout, then rebuild the next episode.')
         if self.pending_milestone:
             # The behavior policy is still unchanged here. Save before PPO's
             # update, with the game paused, so later updates cannot erase it.
@@ -225,6 +234,12 @@ class Hooks(BaseCallback):
             with (self.dir / 'optimization.jsonl').open('a') as output:
                 output.write(json.dumps(record, allow_nan=False) + '\n')
             print(f"[train] PPO update complete; checkpoint saved at {self.num_timesteps} steps", flush=True)
+        if self.pending_control_recovery:
+            # Reset the vector wrapper too, so its Monitor state and the
+            # learner's next observation/episode boundary stay synchronized.
+            self.model._last_obs=self.training_env.reset()
+            self.model._last_episode_starts=np.ones(self.training_env.num_envs,dtype=bool)
+            self.pending_control_recovery=False
 
 
 def main() -> None:
