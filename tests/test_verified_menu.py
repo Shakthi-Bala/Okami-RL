@@ -3,11 +3,40 @@ from unittest.mock import Mock,patch
 from types import SimpleNamespace
 import numpy as np
 import cv2
+import dataclasses
+import itertools
 from sekirogym.capture.menu_monitor import classify_frame,TEMPLATES,MenuReading,StableMenuState
 from sekirogym.envs.tutorial_env import TutorialGenichiroEnv
 
 
 class MenuTests(unittest.TestCase):
+    def test_damage_during_menu_transition_remains_in_combat_reward(self):
+        from sekirogym.game import CharacterState
+        from sekirogym.envs.tutorial_env import BOSS_HANDLE
+        env=TutorialGenichiroEnv.__new__(TutorialGenichiroEnv)
+        player=CharacterState(1,320,320,120,120,1,0,0)
+        boss=CharacterState(BOSS_HANDLE,1598,1598,660,660,0,0,0)
+        env.prev=(player,boss,True,[])
+        env._read=lambda:(dataclasses.replace(player,hp=240),boss,True,[])
+        env.guardian=SimpleNamespace(thread=SimpleNamespace(is_alive=lambda:True),
+                                     protected=False,outcome=None,terminal_player=None,life_events=0)
+        env.menu_paused=True;env._pause=Mock();env.assert_playing=Mock();env._apply=Mock()
+        env.game=SimpleNamespace(target_handle=lambda:BOSS_HANDLE)
+        env._obs=lambda cur:[]
+        env.steps=1;env.dt=.1;env.last_action=0;env.evasion_run=0
+        env.action_counts=[0]*10;env.life=env.lives=1;env.reward_mode='net-posture'
+        env.reward_audit=dict.fromkeys(('posture_credit','hp_credit','hp_loss_cost','recovery_cost',
+                                       'other_cost','boundary_adjustment'),0.)
+        env.combat_totals=dict.fromkeys(('dealt_hp','dealt_post','took_hp'),0.)
+        env.locked_steps=env.engaged_steps=env.attack_steps=env.known_attack_steps=0
+        env.action_vocab=();env.loss_hp_fraction=.35;env.max_steps=600
+        env.start=env.home=(0,0,0);env.zone=boss;env.leash=45;env.ep_return=0
+        with patch('sekirogym.envs.tutorial_env.time.perf_counter',side_effect=itertools.count(1)):
+            _,reward,terminated,truncated,info=env.step(0)
+        self.assertFalse(terminated or truncated)
+        self.assertEqual(info['took_hp'],.25)
+        self.assertAlmostEqual(reward,-1.002)
+
     def test_menu_state_requires_stability_and_resets_on_ambiguity(self):
         stable=StableMenuState()
         self.assertEqual(stable.update(0,10),-1)

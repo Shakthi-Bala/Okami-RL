@@ -485,7 +485,9 @@ class TutorialGenichiroEnv(SoldierEnv):
     def step(self,action):
         if not self.guardian.thread.is_alive(): raise RuntimeError('Tutorial monitor stopped')
         if self.menu_paused:
-            self._pause(False); self.prev=self._read(); self.t_next=time.perf_counter()+self.dt
+            # Retain the previous combat sample: damage while the game accepts
+            # the menu transition must still contribute to the next reward.
+            self._pause(False); self.t_next=time.perf_counter()+self.dt
         self.assert_playing()
         self.guardian.protected=False
         before=self.guardian.outcome
