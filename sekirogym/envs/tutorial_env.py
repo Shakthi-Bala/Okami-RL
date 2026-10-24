@@ -157,7 +157,10 @@ class TutorialGenichiroEnv(SoldierEnv):
             self.pad.release_all()
             raise RuntimeError('Sekiro could not obtain foreground; no menu input sent')
         reading=self._menu_read(after=time.monotonic())
-        for attempt in range(3):
+        # A grab/knockdown can reject the menu for several seconds even though
+        # movement was previously verified. Keep the retry bounded, and still
+        # require the actual visible menu before returning.
+        for attempt in range(8 if paused else 3):
             self._sync_pause_clock(reading.paused)
             if reading.paused==paused:return
             self.pad.release_all()
@@ -180,6 +183,11 @@ class TutorialGenichiroEnv(SoldierEnv):
             if reading.paused==paused:
                 self._sync_pause_clock(paused)
                 return
+            me=self.game.read_player()
+            boss=self.game.read_chr_by_handle(BOSS_HANDLE)
+            print(f'[tutorial] menu retry {attempt+1}: requested_paused={paused}, '
+                  f'observed_paused={reading.paused}, player_action={me.action_id if me else None}, '
+                  f'boss_action={boss.action_id if boss else None}, scores={reading.scores}',flush=True)
         self._sync_pause_clock(reading.paused)
         if reading.paused!=paused:
             self._save_setup_diagnostic('pause_open_failed' if paused else 'pause_close_failed')
