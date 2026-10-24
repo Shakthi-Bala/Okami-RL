@@ -19,9 +19,11 @@ def classify_frame(frame,templates):
         reference=templates[f'roi_{i}']
         scores.append(float(cv2.matchTemplate(patch,reference,cv2.TM_CCOEFF_NORMED)[0,0]))
         errors.append(float(np.abs(patch.astype(float)-reference).mean()))
-    if all(s>.82 and e<12 for s,e in zip(scores,errors)):return 1,scores
-    # A fading menu retains its geometry even when its brightness changes.
-    # Treat that as ambiguous, not as proof that gameplay has resumed.
+    # Any visible menu blocks gameplay, including its translucent animation.
+    # Brightness/opacity must not turn a visible menu into a playing state.
+    if sum(s>.6 for s in scores)>=2:return 1,scores
+    if scores[1]>.95 and max(scores[0],scores[2])>.25:return 1,scores
+    if max(scores)>.9:return -1,scores
     if sum(s<.5 for s in scores)>=2:return 0,scores
     return -1,scores
 
@@ -47,6 +49,8 @@ def _monitor(shared,stop):
                 state,scores=classify_frame(frame,templates)
                 with shared.get_lock():shared[:]=[time.monotonic(),state,*(scores or [-1]*3)]
                 if state==-1 and time.monotonic()-last_status>5:
+                    import cv2
+                    cv2.imwrite(str(TEMPLATES.parents[1].parent/'runs/menu_monitor_ambiguous.png'),frame)
                     print(f'[menu-monitor] ambiguous frame {frame.shape}, scores={scores}',flush=True)
                     last_status=time.monotonic()
         except Exception as exc:

@@ -38,7 +38,8 @@ def main():
         return child.returncode
     try:
         post('Validation-first session started. Actual menu detection and opposite movement must pass, followed by attack damage and repeated defensive posture effects. '
-             'PPO starts only after that gate passes. Hard cutoff: 11:00 Eastern today. Local commits and Discord media enabled.')
+             f'PPO starts only after that gate passes. Hard cutoff: {dt.datetime.fromtimestamp(args.deadline_epoch).astimezone().strftime("%H:%M %Z")}. '
+             'Local commits and Discord media enabled.')
         passed=False
         for attempt in range(1,3):
             if time.time()+5*60>=args.deadline_epoch or stop.exists():break

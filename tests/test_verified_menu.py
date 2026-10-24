@@ -28,16 +28,16 @@ class MenuTests(unittest.TestCase):
     def test_recorded_inventory_menu_and_active_combat_are_separated(self):
         templates=np.load(TEMPLATES)
         folder=TEMPLATES.parent
-        for name,expected in [('menu_holdout.jpg',1),('combat_holdout.jpg',0)]:
+        for name,expected in [('menu_holdout.jpg',1),('menu_translucent_holdout.jpg',1),('combat_holdout.jpg',0)]:
             frame=cv2.imread(str(folder/name))
             self.assertIsNotNone(frame)
             self.assertEqual(classify_frame(frame,templates)[0],expected)
 
-    def test_fading_menu_is_ambiguous_instead_of_playing(self):
+    def test_fading_menu_is_blocked_instead_of_playing(self):
         templates=np.load(TEMPLATES)
         frame=cv2.imread(str(TEMPLATES.parent/'menu_holdout.jpg'))
         faded=cv2.convertScaleAbs(frame,alpha=.45)
-        self.assertEqual(classify_frame(faded,templates)[0],-1)
+        self.assertNotEqual(classify_frame(faded,templates)[0],0)
 
     def test_resume_uses_actual_state_even_when_bookkeeping_says_playing(self):
         env=TutorialGenichiroEnv.__new__(TutorialGenichiroEnv)
