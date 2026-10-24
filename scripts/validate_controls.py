@@ -114,7 +114,11 @@ def main():
              'No perfect-deflect or boss-victory claims. PPO allowed only when both pass.')
     except Exception as exc:
         report['error']=f'{type(exc).__name__}: {exc}'
-        post('Control validation did not pass: '+report['error'])
+        video=None
+        if rec:
+            try:video=rec.save_mp4(args.output/'validation_failure.mp4')
+            except Exception:pass
+        post('Control validation did not pass: '+report['error'],files=[video] if video else None)
     finally:
         if env:
             try:env.close()
