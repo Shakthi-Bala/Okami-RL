@@ -15,6 +15,8 @@ mini-boss, built on a game interface reverse-engineered from the game's memory.*
 - **30 / 30 wins** in frozen-policy evaluation against the mini-boss Leader Yamauchi, through **both of his
   lives**. Training full-win rate went **12% → 96%** in ~6 h of real-time play. A random agent broke
   his first life in 0 of 8 duels.
+- **First real Genichiro deathblow**, verified in video from **1 of 3** frozen-policy evaluation attempts,
+  with read-only combat memory and no scripted deathblow assistance. Full two-life victories: **0 / 3**.
 - **Learns from game memory, not pixels:** HP, posture, distance, and the enemy's **attack ID**, which fires
   a median **729 ms** before a hit lands.
 - **Built from scratch:** pointer chains found by reverse engineering, a virtual Xbox controller (~1 frame
@@ -48,36 +50,38 @@ with a 4 s grace period (his real recovery time). Breaking life 2 is the win (+5
 the frozen policy fought with no emulation. One scripted rule was added, pressing attack while his
 posture is broken, because training never let the agent take a deathblow.
 
-### Genichiro Ashina: transfer-learning experiment
+### Genichiro Ashina: first real deathblow
 
-The next target is the **opening Ashina Reservoir encounter**, before the prosthetic arm.
+The transfer target is the **opening Ashina Reservoir encounter**, before the prosthetic arm.
 The Yamauchi policy was used to initialize a new PPO run against Genichiro, using the same
 48 memory features and 10 controller actions.
 
 <p align="center">
-  <img src="docs/media/genichiro_training.gif" width="560" alt="PPO training against tutorial Genichiro, showing close-range combat and sword impacts; this is a training sample, not a victory">
+  <img src="docs/media/genichiro_first_deathblow.gif" width="560" alt="Frozen PPO policy performing a real first deathblow on opening Genichiro; one boss life marker disappears, with one life remaining">
   <br>
-  <sub><b>Genichiro training footage</b>, sampled from episode 100. This attempt ended in an early-loss reset.<br>
-  Original 8-second clip: <a href="docs/media/genichiro_training.mp4">genichiro_training.mp4</a></sub>
+  <sub><b>First real deathblow against Genichiro</b>, recorded October 24, 2026, in evaluation attempt 2 of 3.<br>
+  One boss life taken; the agent later lost the fight. <a href="docs/media/genichiro_first_deathblow.mp4">Watch the 14-second clip</a> (silent).</sub>
 </p>
 
 | Measure | Recorded result |
 |---|---|
-| Unattended session | Six-hour budget completed |
-| Saved totals, including setup trials | **119,530 policy steps**, **928 completed episodes** |
-| First-posture-break practice | **0 posture breaks**; a full two-life victory has not been demonstrated |
-| Mean episode duration, first / last 100 | **9.7 s / 22.5 s**; longer episodes alone do not establish better combat skill |
+| Real first-life deathblow, frozen policy | **1 / 3 attempts**, visually verified; no scripted deathblow assistance |
+| Full two-life victories | **0 / 3 attempts** |
+| October 24 training run | **54,899 collected policy steps**, **286 completed practice episodes** |
+| First-life breaks in early-stop practice | **0 / 286 episodes** |
+| Mean boss HP damage, first / last 50 practice episodes | **11.49% / 13.72%** |
 
-This experiment extends the system to a new boss and exposes its current bottleneck:
-**lock-on failures during resets caused repeated game reloads**. Preparation refills HP/posture;
-practice episodes stop after substantial player damage or the first posture break. Those conditions
-are different from a real two-life fight. The [session report](docs/training_sessions/20261019_140520_genichiro.md)
-records the outcome.
+Practice stops at **35% player HP**; the real evaluation continues below that cutoff. The verified
+deathblow occurred with **32 / 320 HP (10%)** remaining, explaining why the real fight reached a
+milestone absent from early-stop practice. The damage trend suggests partial improvement; three
+evaluation attempts do not establish reliable boss completion. See the
+[reviewed results and limitations](docs/training_sessions/20261024_genichiro_verdict.md).
 
-A separate [full-fight evaluator](scripts/evaluate_tutorial_fight.py) is prepared for live validation.
+A separate [full-fight evaluator](scripts/evaluate_tutorial_fight.py) recorded all three real attempts.
 It freezes the policy, stops the training protection thread, switches process memory to read-only
 for combat, and records the entire attempt. Both actual deathblows must be confirmed in footage
-before reporting a full win. Reliable resets and successful two-life evaluation remain open work.
+before reporting a full win. Menu failures still require checkpoint replay; improving reset throughput,
+repeating the first-life result, and completing the second life remain open work.
 
 ### Learning progression
 
@@ -188,7 +192,8 @@ python -m unittest discover -s tests -v   # offline guard and evaluation checks;
 The full-fight evaluator uses policy actions only by default. Its optional `--deathblow-assist`
 adds a scripted deathblow button press and labels the evaluation as assisted. Reports and complete
 recordings are written under `recordings/genichiro_eval_*`; the pre-fight save is restored between
-attempts and during normal cleanup. This evaluation path has passed offline checks and still needs live validation.
+attempts and during normal cleanup. Three real attempts have been recorded, with one visually verified
+first deathblow and no full two-life victories.
 
 ```python
 from sekirogym.game import SekiroMemory
@@ -220,8 +225,9 @@ docs/                 memory map, input setup, pinned game version, full researc
 - [x] Gymnasium env: fixed-rate loop, instant memory resets, isolated boss arena
 - [x] PPO baselines: soldiers (96%), Yamauchi first life (54%), Yamauchi both lives (96%, eval 30/30)
 - [x] **Leader Yamauchi defeated for real** (two deathblows, first attempt, recorded)
-- [x] Opening Genichiro integration, six-hour transfer-learning experiment, recorded progress and session report
-- [ ] Reliable Genichiro reset recovery and live validation of the real two-life evaluator
+- [x] Opening Genichiro integration and three recorded real fights with read-only combat memory
+- [x] **First real Genichiro deathblow**, performed by the policy and verified in footage
+- [ ] Improve Genichiro reset throughput and demonstrate repeatable first-life success
 - [ ] Verified two-life Genichiro victory
 - [ ] Multi-seed evaluation, randomized starts, deflect-aware reward
 - [ ] Bosses: Lady Butterfly, Genichiro, and beyond; human demonstrations and BC → RL fine-tuning
