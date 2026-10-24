@@ -178,7 +178,10 @@ class TutorialGenichiroEnv(SoldierEnv):
                 self._sync_pause_clock(paused)
                 return
         self._sync_pause_clock(reading.paused)
-        if reading.paused!=paused:raise RuntimeError('Verified menu transition failed; no policy steps accepted')
+        if reading.paused!=paused:
+            self._save_setup_diagnostic('pause_open_failed' if paused else 'pause_close_failed')
+            raise RuntimeError(f'Verified menu transition failed: requested_paused={paused}, '
+                               f'observed_paused={reading.paused}, scores={reading.scores}; no policy steps accepted')
 
     def _sync_pause_clock(self,paused):
         if self.menu_paused!=paused:
