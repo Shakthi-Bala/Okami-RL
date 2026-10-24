@@ -164,10 +164,6 @@ class TutorialGenichiroEnv(SoldierEnv):
             self._sync_pause_clock(reading.paused)
             if reading.paused==paused:return
             self.pad.release_all()
-            # Releasing defense throughout retries lets the boss chain hits
-            # and keep Wolf unable to open the menu. Guard while requesting
-            # pause, then release it as soon as the menu is confirmed.
-            if paused:self.pad.press('guard')
             # Explicit release avoids a delayed Timer leaving Start held while
             # another thread is optimizing or replacing controller state.
             # Give Start a released interval and a longer pulse: short 80 ms
@@ -185,7 +181,6 @@ class TutorialGenichiroEnv(SoldierEnv):
                 except RuntimeError:
                     if time.monotonic()>=until:break
             if reading.paused==paused:
-                if paused:self.pad.release('guard')
                 self._sync_pause_clock(paused)
                 return
             me=self.game.read_player()
