@@ -67,7 +67,8 @@ def write_report(folder,state):
                       +'Real evaluation: '+str(state.get('evaluation_report','not requested'))+'\n\n'
                       +'Checkpoint restored and game closed: '+str(state.get('restored',False))+'\n',encoding='utf-8')
     subprocess.run(['git','add','--',str(relative)],cwd=ROOT,check=True)
-    subprocess.run(['git','commit','--only','-m','Record tutorial Genichiro unattended session','--',str(relative)],cwd=ROOT,check=True)
+    message=f"Update Genichiro results: {m['checkpoint_steps']:,} steps, {m['practice_wins']} practice wins"
+    subprocess.run(['git','commit','--only','-m',message,'--',str(relative)],cwd=ROOT,check=True)
 
 
 def policy_gate(folder,state,deadline,stop):

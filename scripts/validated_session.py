@@ -17,12 +17,20 @@ def main():
     ap=argparse.ArgumentParser()
     ap.add_argument('--run',required=True)
     ap.add_argument('--deadline-epoch',type=float,required=True)
+    ap.add_argument('--init-checkpoint',type=Path,
+                    default=Path('runs/ppo_genichiro_moves_v4/checkpoints/step_5000.zip'))
+    ap.add_argument('--loss-hp-fraction',type=float,default=.35)
+    ap.add_argument('--max-seconds',type=float,default=60)
     args=ap.parse_args()
+    if not 0<=args.loss_hp_fraction<1:ap.error('loss-hp-fraction must be in [0,1)')
+    if args.max_seconds<=0:ap.error('max-seconds must be positive')
+    if not args.init_checkpoint.is_file():ap.error('Initial policy checkpoint does not exist')
     folder=ROOT/'runs'/args.run;folder.mkdir(parents=True,exist_ok=True)
     stop=folder/'STOP';child=None
     state=dict(session=dt.datetime.now(dt.timezone.utc).strftime('%Y%m%d_%H%M%S'),
                started_utc=dt.datetime.now(dt.timezone.utc).isoformat(),deadline=args.deadline_epoch,
-               phase='validating',restored=False)
+               phase='validating',restored=False,initial_checkpoint=str(args.init_checkpoint),
+               loss_hp_fraction=args.loss_hp_fraction,max_seconds=args.max_seconds)
     def save():
         state['remaining_seconds']=max(0,args.deadline_epoch-time.time())
         (folder/'validation_session.json').write_text(json.dumps(state,indent=2))
@@ -60,8 +68,9 @@ def main():
         state['phase']='training';save()
         command=[sys.executable,'-u',str(ROOT/'scripts/supervise_tutorial.py'),'--run',args.run,
                  '--hours',str((args.deadline_epoch-time.time())/3600),'--deadline-epoch',str(args.deadline_epoch),
-                 '--init-checkpoint','runs/ppo_genichiro_moves_v4/checkpoints/step_5000.zip',
-                 '--practice-lives','1','--loss-hp-fraction','.35','--max-seconds','60',
+                 '--init-checkpoint',str(args.init_checkpoint),
+                 '--practice-lives','1','--loss-hp-fraction',str(args.loss_hp_fraction),
+                 '--max-seconds',str(args.max_seconds),
                  '--video-width','1280','--video-fps','24','--full-eval','--gamma','.995',
                  '--ent-coef','.01','--learning-rate','.0001','--n-steps','512',
                  '--recovery-cooldowns','2','--reward-mode','net-posture','--policy-gates']
@@ -75,7 +84,7 @@ def main():
         except Exception as exc:state['restore_error']=str(exc)
         save()
         relative=Path('docs/training_sessions')/(state['session']+'_control_validation.md')
-        path=ROOT/relative;path.parent.mkdir(exist_ok=True)
+        path=ROOT/relative;path.parent.mkdir(parents=True,exist_ok=True)
         path.write_text('# Verified control session\n\n```json\n'+json.dumps(state,indent=2)+'\n```\n\n'
                         'No full victory is inferred from practice or menu/input validation.\n',encoding='utf-8')
         try:
