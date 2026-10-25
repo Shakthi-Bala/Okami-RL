@@ -1,4 +1,5 @@
 import json
+import io
 from pathlib import Path
 import tempfile
 import time
@@ -7,6 +8,16 @@ from unittest.mock import patch
 
 
 class ValidatedSessionTests(unittest.TestCase):
+    def test_missing_parent_policy_cannot_silently_start_an_old_seed(self):
+        from scripts import validated_session as session
+        argv=['validated_session','--run','new_day','--deadline-epoch',str(time.time()+3600)]
+        with patch.object(session.sys,'argv',argv),patch.object(session.sys,'stderr',io.StringIO()), \
+                patch.object(session,'post') as post,patch.object(session,'restore_checkpoint') as restore:
+            with self.assertRaises(SystemExit) as error:session.main()
+        self.assertEqual(error.exception.code,2)
+        post.assert_not_called()
+        restore.assert_not_called()
+
     def test_selected_policy_and_combat_settings_reach_supervisor_after_gate(self):
         from scripts import validated_session as session
         commands=[]

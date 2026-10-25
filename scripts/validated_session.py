@@ -17,8 +17,8 @@ def main():
     ap=argparse.ArgumentParser()
     ap.add_argument('--run',required=True)
     ap.add_argument('--deadline-epoch',type=float,required=True)
-    ap.add_argument('--init-checkpoint',type=Path,
-                    default=Path('runs/ppo_genichiro_moves_v4/checkpoints/step_5000.zip'))
+    ap.add_argument('--init-checkpoint',type=Path,required=True,
+                    help='Explicit parent policy for continuation; do not silently fall back to an old seed')
     ap.add_argument('--loss-hp-fraction',type=float,default=.35)
     ap.add_argument('--max-seconds',type=float,default=60)
     args=ap.parse_args()
