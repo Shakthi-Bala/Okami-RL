@@ -10,6 +10,7 @@ import time
 
 ROOT=Path(__file__).resolve().parents[1]
 sys.path.insert(0,str(ROOT))
+from sekirogym.control_evidence import verified_guard_blocks,defensive_control_evidence
 
 
 def main():
@@ -68,7 +69,7 @@ def main():
             env.prev=env._read();env.t_next=time.perf_counter()+env.dt
             env.guardian.protected=False
             rec._ensure_alive()
-            min_hp=min_post=1.;events=[]
+            min_hp=min_post=1.;events=[];samples=[]
             action=1 if mode=='attack' else 3 if mode=='guard' else 2
             ticks=60 if mode=='attack' else 200
             with (args.output/f'trial_{len(report["trials"])+1}.jsonl').open('w',buffering=1) as states:
@@ -85,16 +86,19 @@ def main():
                         if post_drop>0 or hp_drop>0:
                             events.append(dict(tick=tick,boss_posture_drop=post_drop,player_hp_drop=hp_drop,
                                                boss_action=target.action_id))
-                    states.write(json.dumps(dict(tick=tick,action=action,player=asdict(player) if player else None,
-                                                 boss=asdict(target) if target else None,reward=reward))+'\n')
+                    sample=dict(tick=tick,action=action,player=asdict(player) if player else None,
+                                boss=asdict(target) if target else None,reward=reward)
+                    samples.append(sample)
+                    states.write(json.dumps(sample)+'\n')
                     if term or trunc:break
                 else:
                     env.guardian.protected=True;env._pause(True)
             env.guardian.protected=True;env._pause(True)
             useful=sum(e['boss_posture_drop']>0 and e['player_hp_drop']==0 for e in events)
+            blocks=verified_guard_blocks(samples) if mode=='guard' else []
             row=dict(mode=mode,steps=tick+1,peak_hp_damage=1-min_hp,peak_posture_pressure=1-min_post,
                      defensive_posture_events=useful,events=events,result=step.get('result','trial_limit'),
-                     input_proof=info['input_proof'])
+                     input_proof=info['input_proof'],verified_guard_blocks=len(blocks),guard_block_events=blocks)
             report['trials'].append(row);save()
             print('[validation] '+json.dumps({k:v for k,v in row.items() if k not in ('events','input_proof')}),flush=True)
             if mode=='attack' or len(report['trials']) in (3,6):
@@ -106,11 +110,10 @@ def main():
                      files=[p for p in (video,gif) if p])
         attack_ok=any(t['mode']=='attack' and (t['peak_hp_damage']>0 or t['peak_posture_pressure']>.05)
                       for t in report['trials'])
-        defenses=[t for t in report['trials'] if t['mode']=='deflect']
-        defense_ok=sum(t['defensive_posture_events']>0 for t in defenses)>=2
-        report.update(attack_effect_verified=attack_ok,repeatable_defensive_effect=defense_ok,
-                      passed=attack_ok and defense_ok)
-        post(f'Control validation finished. Attack effect: {attack_ok}; repeated defensive posture effect: {defense_ok}. '
+        defense=defensive_control_evidence(report['trials'])
+        defense_ok=defense['repeatable_defensive_effect']
+        report.update(attack_effect_verified=attack_ok,**defense,passed=attack_ok and defense_ok)
+        post(f'Control validation finished. Attack effect: {attack_ok}; defensive input evidence: {defense}. '
              'No perfect-deflect or boss-victory claims. PPO allowed only when both pass.')
     except Exception as exc:
         report['error']=f'{type(exc).__name__}: {exc}'

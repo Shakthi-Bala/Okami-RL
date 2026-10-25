@@ -45,7 +45,7 @@ def main():
             state['exit_code']=child.returncode
         return child.returncode
     try:
-        post('Validation-first session started. Actual menu detection and opposite movement must pass, followed by attack damage and repeated defensive posture effects. '
+        post('Validation-first session started. Actual menu detection and opposite movement must pass, followed by attack damage and repeated defensive effects in two trials (verified guard blocks or boss posture effects). '
              f'PPO starts only after that gate passes. Hard cutoff: {dt.datetime.fromtimestamp(args.deadline_epoch).astimezone().strftime("%H:%M %Z")}. '
              'Local commits and Discord media enabled.')
         passed=False
