@@ -77,12 +77,16 @@ def policy_gate(folder,state,deadline,stop):
     if not best.exists() or not latest.exists():return 'inconclusive'
     output=folder/'policy_gates'/str(time.time_ns())
     output.mkdir(parents=True)
+    trial_seconds=min(60.,state.get('max_seconds',30.))
+    loss_fraction=state.get('loss_hp_fraction',.35)
+    budget_minutes=20 if trial_seconds>30 or loss_fraction<.35 else 12
     command=[sys.executable,'-u',str(ROOT/'scripts/benchmark_tutorial.py'),'--output',str(output),
-             '--checkpoint',str(best),'--checkpoint',str(latest),'--episodes','2','--seconds','30',
-             '--deadline-epoch',str(min(deadline-90,time.time()+12*60)),'--no-scripted']
+             '--checkpoint',str(best),'--checkpoint',str(latest),'--episodes','2','--seconds',str(trial_seconds),
+             '--loss-hp-fraction',str(loss_fraction),'--reward-mode',state.get('reward_mode','legacy'),
+             '--deadline-epoch',str(min(deadline-90,time.time()+budget_minutes*60)),'--no-scripted']
     with (output/'benchmark.log').open('w') as out,(output/'benchmark.err.log').open('w') as err:
         child=subprocess.Popen(command,cwd=ROOT,stdout=out,stderr=err,creationflags=subprocess.CREATE_NO_WINDOW)
-        until=min(deadline-75,time.time()+13*60)
+        until=min(deadline-75,time.time()+(budget_minutes+1)*60)
         state.update(phase='benchmarking',pid=child.pid)
         while alive(child.pid) and time.time()<until and not stop.exists():
             (folder/'supervisor.json').write_text(json.dumps(state,indent=2));time.sleep(3)
@@ -136,7 +140,8 @@ def main():
     state=dict(session=dt.datetime.now(dt.timezone.utc).strftime('%Y%m%d_%H%M%S'),
                started_utc=dt.datetime.now(dt.timezone.utc).isoformat(),deadline=deadline,
                phase='supervising',pid=args.adopt_pid,attempts=0,restored=False,
-               practice_lives=args.practice_lives,training_deadline=training_deadline)
+               practice_lives=args.practice_lives,training_deadline=training_deadline,
+               loss_hp_fraction=args.loss_hp_fraction,max_seconds=args.max_seconds)
     state['reward_mode']=args.reward_mode
     state_file=folder/'supervisor.json'
     stop=folder/'STOP';pid=args.adopt_pid;failures=0
@@ -182,7 +187,7 @@ def main():
                     if failed:post(f'Trainer stopped; recovery attempt {failures}/3. Saved models and pre-fight checkpoint are preserved.')
                     if (args.policy_gates and '[train] finished' in log and
                             metrics(folder)['checkpoint_steps']-last_gate_steps>=10000 and
-                            time.time()+15*60<training_deadline and not stop.exists()):
+                            time.time()+25*60<training_deadline and not stop.exists()):
                         try:state['last_policy_gate']=policy_gate(folder,state,training_deadline,stop)
                         except Exception as exc:
                             state['last_policy_gate']=f'inconclusive: {type(exc).__name__}: {exc}'

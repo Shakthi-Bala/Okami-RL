@@ -25,9 +25,12 @@ def main():
     ap.add_argument('--checkpoint',type=Path,action='append',default=[])
     ap.add_argument('--episodes',type=int,default=2)
     ap.add_argument('--seconds',type=float,default=30)
+    ap.add_argument('--loss-hp-fraction',type=float,default=.35)
+    ap.add_argument('--reward-mode',choices=('legacy','net-posture'),default='legacy')
     ap.add_argument('--deadline-epoch',type=float,required=True)
     ap.add_argument('--no-scripted',action='store_true')
     args=ap.parse_args()
+    if not 0<=args.loss_hp_fraction<1:ap.error('loss-hp-fraction must be in [0,1)')
     from stable_baselines3 import PPO
     import numpy as np
     from sekirogym.envs.tutorial_env import TutorialGenichiroEnv,restore_checkpoint
@@ -36,15 +39,17 @@ def main():
     from sekirogym.utils import notify
     args.output.mkdir(parents=True,exist_ok=True)
     rows=[];env=None;rec=None;demo_obs=[];demo_actions=[]
-    report=dict(practice_only=True,full_victory_verified=False,rows=rows)
+    report=dict(practice_only=True,full_victory_verified=False,rows=rows,
+                seconds=args.seconds,loss_hp_fraction=args.loss_hp_fraction,reward_mode=args.reward_mode)
     class Listener:
         dir=args.output
         def on_end(self,info):pass
     listener=Listener()
     try:
         rec=RollingRecorder(seconds=8,fps=24,width=1280,audio_dir=args.output/'audio')
-        env=TutorialGenichiroEnv(practice_lives=1,loss_hp_fraction=.35,
-                                max_seconds=args.seconds,on_episode_end=listener.on_end)
+        env=TutorialGenichiroEnv(practice_lives=1,loss_hp_fraction=args.loss_hp_fraction,
+                                reward_mode=args.reward_mode,max_seconds=args.seconds,
+                                on_episode_end=listener.on_end)
         controllers=[(str(p),PPO.load(p,device='cpu')) for p in args.checkpoint]
         if not args.no_scripted:controllers += [('scripted_guard',None),('scripted_reactive',None)]
         for label,model in controllers:
