@@ -16,6 +16,7 @@ sys.path.insert(0,str(ROOT))
 from sekirogym.utils import notify
 from sekirogym.envs.tutorial_env import restore_checkpoint
 from sekirogym.policy_selection import summary,decision
+from sekirogym.checkpoint_archive import archive_policy
 
 k=ctypes.WinDLL('kernel32',use_last_error=True)
 k.OpenProcess.argtypes=[wt.DWORD,wt.BOOL,wt.DWORD];k.OpenProcess.restype=wt.HANDLE
@@ -48,6 +49,18 @@ def metrics(folder):
     return dict(episodes=len(rows),practice_wins=sum(r[2]=='win' for r in rows),
                 first_life_episodes=sum(r[8] in ('1','2') for r in rows),checkpoint_steps=steps)
 def write_report(folder,state):
+    archives={}
+    sources={'parent':state.get('initial_checkpoint'),
+             'latest_candidate':folder/'latest.zip',
+             'practice_candidate':folder/'best_practice.zip'}
+    for role,source in sources.items():
+        if not source or not Path(source).exists():continue
+        try:
+            archives[role]=archive_policy(source,ROOT/'runs/daily_checkpoints',role=role,
+                                         run=folder.name,date=state['session_date'])
+        except (OSError,ValueError,zipfile.BadZipFile,KeyError) as exc:
+            archives[role]={'error':str(exc)}
+    state['daily_archives']=archives
     relative=Path('docs/training_sessions')/(state['session']+'_genichiro.md')
     report=ROOT/relative;report.parent.mkdir(parents=True,exist_ok=True)
     m=metrics(folder)
@@ -64,6 +77,10 @@ def write_report(folder,state):
                       +'Run: runs/'+folder.name+'\n\n'
                       +'Reward mode: '+str(state.get('reward_mode','legacy'))+'\n\n'
                       +'Practice policy gate: '+str(state.get('last_policy_gate','not run'))+'\n\n'
+                      +'Parent policy: '+str(state.get('initial_checkpoint','not recorded'))+'\n\n'
+                      +'Alternating real-fight comparison with parent: '+str(state.get('compare_parent',False))+'\n\n'
+                      +'Dated checkpoint archives (hash checked; no inferred promotion):\n\n```json\n'
+                      +json.dumps(archives,indent=2)+'\n```\n\n'
                       +'Real evaluation: '+str(state.get('evaluation_report','not requested'))+'\n\n'
                       +'Checkpoint restored and game closed: '+str(state.get('restored',False))+'\n',encoding='utf-8')
     subprocess.run(['git','add','--',str(relative)],cwd=ROOT,check=True)
@@ -133,15 +150,22 @@ def main():
     ap.add_argument('--recovery-cooldowns',type=int,default=0)
     ap.add_argument('--reward-mode',choices=('legacy','net-posture'),default='legacy')
     ap.add_argument('--policy-gates',action='store_true')
+    ap.add_argument('--session-date',default=dt.datetime.now().astimezone().date().isoformat())
+    ap.add_argument('--compare-parent',action='store_true',
+                    help='Reserve 40 minutes for alternating real fights with parent and latest candidate')
     args=ap.parse_args()
     folder=ROOT/'runs'/args.run;folder.mkdir(parents=True,exist_ok=True)
     start=time.time();deadline=min(start+args.hours*3600,args.deadline_epoch or float('inf'))
-    training_deadline=deadline-(25*60 if args.full_eval else 0)
+    if args.compare_parent and (not args.full_eval or not args.init_checkpoint):
+        ap.error('compare-parent requires full-eval and an explicit init-checkpoint')
+    training_deadline=deadline-((40 if args.compare_parent else 25)*60 if args.full_eval else 0)
     state=dict(session=dt.datetime.now(dt.timezone.utc).strftime('%Y%m%d_%H%M%S'),
                started_utc=dt.datetime.now(dt.timezone.utc).isoformat(),deadline=deadline,
                phase='supervising',pid=args.adopt_pid,attempts=0,restored=False,
                practice_lives=args.practice_lives,training_deadline=training_deadline,
-               loss_hp_fraction=args.loss_hp_fraction,max_seconds=args.max_seconds)
+               loss_hp_fraction=args.loss_hp_fraction,max_seconds=args.max_seconds,
+               initial_checkpoint=str(args.init_checkpoint) if args.init_checkpoint else None,
+               session_date=args.session_date,compare_parent=args.compare_parent)
     state['reward_mode']=args.reward_mode
     state_file=folder/'supervisor.json'
     stop=folder/'STOP';pid=args.adopt_pid;failures=0
@@ -237,11 +261,17 @@ def main():
             kill_tree(pid)
             state['phase']='evaluating'
             evaluation=folder/'full_evaluation'/state['session']
-            post('Training budget finished; starting up to 3 recorded real two-life attempts with the frozen policy. '
+            post('Training budget finished; starting recorded real two-life attempts with frozen policies. '
                  'Combat memory is read-only. Both deathblows require video confirmation; no simulated win claims.')
+            eval_command=[sys.executable,'-u',str(ROOT/'scripts/evaluate_tutorial_fight.py'),
+                          '--run',args.run,'--attempts','2' if args.compare_parent else '3',
+                          '--fight-seconds','180','--output-dir',str(evaluation),
+                          '--deadline-epoch',str(deadline-75)]
+            if args.compare_parent:
+                eval_command.extend(['--checkpoint',str(args.init_checkpoint),
+                                     '--checkpoint',str(folder/'latest.zip')])
             with (folder/'eval.log').open('w') as out,(folder/'eval.err.log').open('w') as err:
-                child=subprocess.Popen([sys.executable,'-u',str(ROOT/'scripts/evaluate_tutorial_fight.py'),
-                    '--run',args.run,'--attempts','3','--fight-seconds','180','--output-dir',str(evaluation)],
+                child=subprocess.Popen(eval_command,
                     cwd=ROOT,stdout=out,stderr=err,creationflags=subprocess.CREATE_NO_WINDOW)
                 pid=child.pid
                 while alive(pid) and time.time()<deadline-75 and not stop.exists():
@@ -268,6 +298,7 @@ def main():
              f"saved PPO steps: {state['checkpoint_steps']}. Full victories are not claimed. Checkpoint restored: {state['restored']}.")
         try:write_report(folder,state)
         except Exception as exc:print(f'[supervisor] report commit failed: {exc}',flush=True)
+        state_file.write_text(json.dumps(state,indent=2))
         k.SetThreadExecutionState(0x80000000)
         print(json.dumps(state,indent=2),flush=True)
 if __name__=='__main__':main()

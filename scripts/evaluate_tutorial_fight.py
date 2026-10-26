@@ -168,6 +168,9 @@ def main():
     ap.add_argument('--attempts', type=int, default=3)
     ap.add_argument('--fight-seconds', type=float, default=180)
     ap.add_argument('--output-dir',type=Path)
+    ap.add_argument('--checkpoint',type=Path,action='append',
+                    help='Frozen model; repeat to alternate policies under the same real-fight conditions')
+    ap.add_argument('--deadline-epoch',type=float,default=float('inf'))
     ap.add_argument('--deathblow-assist', action='store_true',
                     help='explicitly add a scripted attack when posture breaks; logged as assistance')
     args = ap.parse_args()
@@ -179,23 +182,28 @@ def main():
     from sekirogym.envs.soldier_env import ACTION_VOCAB
     from sekirogym.utils import notify
 
-    model_path = ROOT/'runs'/args.run/'latest.zip'
-    model_hash = hashlib.sha256(model_path.read_bytes()).hexdigest()
-    model = PPO.load(model_path, device='cpu')
+    model_paths = args.checkpoint or [ROOT/'runs'/args.run/'latest.zip']
+    policies=[dict(path=str(path),sha256=hashlib.sha256(path.read_bytes()).hexdigest())
+              for path in model_paths]
+    models=[PPO.load(path,device='cpu') for path in model_paths]
     folder = args.output_dir or ROOT/'recordings'/('genichiro_eval_'+dt.datetime.now(dt.timezone.utc).strftime('%Y%m%d_%H%M%S'))
     folder.mkdir(parents=True)
-    report = dict(policy=str(model_path), policy_sha256=model_hash,
+    report = dict(policy=policies[0]['path'], policy_sha256=policies[0]['sha256'],policies=policies,
                   deterministic=True, training=False, deathblow_assist=args.deathblow_assist,
                   verified_full_wins=0, victory_verification='Review both actual deathblows in footage',
                   attempts=[], checkpoint_restored=False)
     env = None
     try:
         env = TutorialGenichiroEnv()
-        env.action_vocab=tuple(getattr(model,'sekiro_action_vocab',ACTION_VOCAB))
         env.stop_file = folder/'STOP'
-        for number in range(1,args.attempts+1):
+        for number,policy_index in enumerate(evaluation_order(len(models),args.attempts),1):
             if env.stop_file.exists():
                 break
+            if time.time()+300>args.deadline_epoch:
+                report['incomplete_reason']='Insufficient time for another setup, fight, and restore'
+                break
+            model=models[policy_index]
+            env.action_vocab=tuple(getattr(model,'sekiro_action_vocab',ACTION_VOCAB))
             report['checkpoint_restored'] = False
             try:
                 row = fight(env, model, folder/f'attempt_{number:02}', args.fight_seconds, args.deathblow_assist)
@@ -205,6 +213,8 @@ def main():
                 # Stop the protection thread before closing/replacing the game.
                 restore_attempt_checkpoint(env, restore_checkpoint)
                 report['checkpoint_restored'] = True
+            row.update(policy=policies[policy_index]['path'],policy_sha256=policies[policy_index]['sha256'],
+                       policy_index=policy_index)
             report['attempts'].append(row)
             (folder/'evaluation.json').write_text(json.dumps(report,indent=2))
             print(f'[eval] attempt {number}: {row["result"]}; {folder}',flush=True)
@@ -234,6 +244,11 @@ def main():
                f'Checkpoint restored: {report["checkpoint_restored"]}.')
     except Exception as exc:
         print(f'[discord] {type(exc).__name__}: {exc}',flush=True)
+
+
+def evaluation_order(policy_count, attempts):
+    """Alternate policies instead of giving one all the earliest attempts."""
+    return [policy for _ in range(attempts) for policy in range(policy_count)]
 
 
 if __name__=='__main__':
