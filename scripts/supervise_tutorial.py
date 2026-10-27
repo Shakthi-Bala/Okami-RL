@@ -223,7 +223,7 @@ def main():
     stop=folder/'STOP';pid=args.adopt_pid;failures=0
     # Wall time can change while the PC is running. Never extend the user's
     # authorized duration if the clock moves backward during a session.
-    elapsed_stop=threading.Timer(max(0,deadline-start),stop.touch)
+    elapsed_stop=threading.Timer(max(0,deadline-start-75),stop.touch)
     elapsed_stop.daemon=True
     elapsed_stop.start()
     baseline_steps=metrics(folder)['checkpoint_steps']
