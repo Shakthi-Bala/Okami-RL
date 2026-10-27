@@ -73,7 +73,22 @@ def main():
             env.prev=env._read();env.t_next=time.perf_counter()+env.dt
             env.guardian.protected=False
             if rec:rec._ensure_alive()
-            min_hp=min_post=1.;events=[];samples=[]
+            warmup=[]
+            if mode!='attack':
+                # Fresh tutorial AI can wait indefinitely until provoked. Verify
+                # defense against an active opponent, not twenty idle seconds.
+                # These attack samples never count as guard/deflect evidence.
+                for warm_tick in range(10):
+                    check_time()
+                    _,_,ended,timed_out,_=env.step(1)
+                    warmup.append(dict(tick=warm_tick,action=1,player=asdict(env.prev[0]) if env.prev[0] else None,
+                                       boss=asdict(env.prev[1]) if env.prev[1] else None))
+                    if ended or timed_out:raise RuntimeError('Defense setup attack ended the episode; no defensive pass inferred')
+                (args.output/f'trial_{len(report["trials"])+1}_setup.json').write_text(json.dumps(warmup,indent=2))
+            baseline_boss=env.prev[1]
+            start_hp=baseline_boss.hp/baseline_boss.hp_max
+            start_post=baseline_boss.posture/baseline_boss.posture_max
+            min_hp=start_hp;min_post=start_post;events=[];samples=[]
             action=1 if mode=='attack' else 3 if mode=='guard' else 2
             ticks=60 if mode=='attack' else 200
             with (args.output/f'trial_{len(report["trials"])+1}.jsonl').open('w',buffering=1) as states:
@@ -100,7 +115,8 @@ def main():
             env.guardian.protected=True;env._pause(True)
             useful=sum(e['boss_posture_drop']>0 and e['player_hp_drop']==0 for e in events)
             blocks=verified_guard_blocks(samples) if mode=='guard' else []
-            row=dict(mode=mode,steps=tick+1,peak_hp_damage=1-min_hp,peak_posture_pressure=1-min_post,
+            row=dict(mode=mode,steps=tick+1,peak_hp_damage=start_hp-min_hp,peak_posture_pressure=start_post-min_post,
+                     setup_attack_ticks=len(warmup),boss_attack_ticks=sum(bool(s['boss'] and 3000<=s['boss']['action_id']%100000000<4000) for s in samples),
                      defensive_posture_events=useful,events=events,result=step.get('result','trial_limit'),
                      input_proof=info['input_proof'],verified_guard_blocks=len(blocks),guard_block_events=blocks)
             report['trials'].append(row);save()
