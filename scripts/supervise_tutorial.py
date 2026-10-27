@@ -8,6 +8,7 @@ import json
 import shutil
 import subprocess
 import sys
+import threading
 import time
 import zipfile
 from pathlib import Path
@@ -220,6 +221,11 @@ def main():
     state['reward_mode']=args.reward_mode
     state_file=folder/'supervisor.json'
     stop=folder/'STOP';pid=args.adopt_pid;failures=0
+    # Wall time can change while the PC is running. Never extend the user's
+    # authorized duration if the clock moves backward during a session.
+    elapsed_stop=threading.Timer(max(0,deadline-start),stop.touch)
+    elapsed_stop.daemon=True
+    elapsed_stop.start()
     baseline_steps=metrics(folder)['checkpoint_steps']
     next_report=start+3600
     cooldowns=0
@@ -351,6 +357,7 @@ def main():
         state['phase']='supervisor_error';state['error']=f'{type(exc).__name__}: {exc}'
         post('Supervisor stopped: '+state['error'])
     finally:
+        elapsed_stop.cancel()
         stop.touch()
         until=time.monotonic()+30
         while alive(pid) and time.monotonic()<until:time.sleep(.5)

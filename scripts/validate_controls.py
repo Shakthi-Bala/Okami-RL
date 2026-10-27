@@ -17,13 +17,16 @@ def main():
     ap=argparse.ArgumentParser(description=__doc__)
     ap.add_argument('--output',type=Path,required=True)
     ap.add_argument('--deadline-epoch',type=float,required=True)
+    ap.add_argument('--quick',action='store_true',help='Attack and two guard trials; same repeated-effect pass criterion')
+    ap.add_argument('--no-media',action='store_true',help='Skip optional rolling recording, retaining menu detection and telemetry')
     args=ap.parse_args()
     from sekirogym.envs.tutorial_env import TutorialGenichiroEnv,restore_checkpoint
     from sekirogym.capture import RollingRecorder
     from sekirogym.utils import notify
     args.output.mkdir(parents=True,exist_ok=True)
     report=dict(started=time.time(),deadline=args.deadline_epoch,passed=False,
-                scripted_diagnostics=True,full_victory_verified=False,cycles=[],trials=[])
+                scripted_diagnostics=True,full_victory_verified=False,cycles=[],trials=[],quick=args.quick)
+    elapsed_deadline=time.monotonic()+min(1200,max(0,args.deadline_epoch-time.time()))
     env=None;rec=None
     class Listener:
         dir=args.output
@@ -32,14 +35,15 @@ def main():
     def save():
         (args.output/'validation.json').write_text(json.dumps(report,indent=2))
     def check_time():
-        if time.time()>args.deadline_epoch or (args.output/'STOP').exists():
+        if time.time()>args.deadline_epoch or time.monotonic()>elapsed_deadline or (args.output/'STOP').exists():
             raise RuntimeError('Validation deadline/stop reached')
     def post(message,files=None):
         print(message,flush=True)
         try:notify(message,files=files)
         except Exception as exc:print(f'[discord] {type(exc).__name__}',flush=True)
     try:
-        rec=RollingRecorder(seconds=8,fps=24,width=1280,audio_dir=args.output/'audio')
+        if not args.no_media:
+            rec=RollingRecorder(seconds=8,fps=24,width=1280,audio_dir=args.output/'audio')
         env=TutorialGenichiroEnv(practice_lives=1,loss_hp_fraction=.5,max_seconds=20,
                                 reward_mode='net-posture',on_episode_end=listener.on_end)
         obs,info=env.reset()
@@ -57,7 +61,7 @@ def main():
             report['cycles'].append(dict(paused_verified=paused,resumed_verified=clear,**proof))
             save()
         post('Control preflight: three actual menu pause/resume cycles and opposite stick responses verified. No PPO steps counted yet.')
-        for mode in ('attack','guard','deflect','deflect','guard','deflect'):
+        for mode in (('attack','guard','guard') if args.quick else ('attack','guard','deflect','deflect','guard','deflect')):
             check_time()
             obs,info=env.reset()
             env.guardian.protected=True
@@ -68,7 +72,7 @@ def main():
             time.sleep(.1)
             env.prev=env._read();env.t_next=time.perf_counter()+env.dt
             env.guardian.protected=False
-            rec._ensure_alive()
+            if rec:rec._ensure_alive()
             min_hp=min_post=1.;events=[];samples=[]
             action=1 if mode=='attack' else 3 if mode=='guard' else 2
             ticks=60 if mode=='attack' else 200
@@ -101,7 +105,7 @@ def main():
                      input_proof=info['input_proof'],verified_guard_blocks=len(blocks),guard_block_events=blocks)
             report['trials'].append(row);save()
             print('[validation] '+json.dumps({k:v for k,v in row.items() if k not in ('events','input_proof')}),flush=True)
-            if mode=='attack' or len(report['trials']) in (3,6):
+            if rec and (mode=='attack' or len(report['trials']) in (3,6)):
                 video=rec.save_mp4(args.output/f'trial_{len(report["trials"])}.mp4')
                 gif=rec.save_gif(args.output/f'trial_{len(report["trials"])}.gif',caption=f'{mode}: scripted control validation, not learned victory')
                 post(f'Scripted {mode} validation: boss HP damage {row["peak_hp_damage"]:.1%}, '
