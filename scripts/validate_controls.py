@@ -61,7 +61,8 @@ def main():
             report['cycles'].append(dict(paused_verified=paused,resumed_verified=clear,**proof))
             save()
         post('Control preflight: three actual menu pause/resume cycles and opposite stick responses verified. No PPO steps counted yet.')
-        for mode in (('attack','guard','guard') if args.quick else ('attack','guard','deflect','deflect','guard','deflect')):
+        modes=list(('attack','guard','guard') if args.quick else ('attack','guard','deflect','deflect','guard','deflect'))
+        for mode in modes:
             check_time()
             obs,info=env.reset()
             env.guardian.protected=True
@@ -85,6 +86,18 @@ def main():
                                        boss=asdict(env.prev[1]) if env.prev[1] else None))
                     if ended or timed_out:raise RuntimeError('Defense setup attack ended the episode; no defensive pass inferred')
                 (args.output/f'trial_{len(report["trials"])+1}_setup.json').write_text(json.dumps(warmup,indent=2))
+                # Setup hits must not leave the measured guard trial already
+                # staggered at reduced HP. Settle under preparation protection,
+                # then start measurement at normal stats with protection off.
+                env.guardian.protected=True
+                env.pad.press('guard');time.sleep(.6)
+                setup_player=env.game.read_player()
+                if not setup_player or setup_player.dead:
+                    raise RuntimeError('Player unavailable after defensive preparation')
+                if not env.game.set_hp_posture(env.game.player_ins(),setup_player.hp_max,setup_player.posture_max):
+                    raise RuntimeError('Defensive preparation stat restore failed')
+                env.prev=env._read();env.t_next=time.perf_counter()+env.dt
+                env.guardian.protected=False
             baseline_boss=env.prev[1]
             start_hp=baseline_boss.hp/baseline_boss.hp_max
             start_post=baseline_boss.posture/baseline_boss.posture_max
@@ -117,9 +130,13 @@ def main():
             blocks=verified_guard_blocks(samples) if mode=='guard' else []
             row=dict(mode=mode,steps=tick+1,peak_hp_damage=start_hp-min_hp,peak_posture_pressure=start_post-min_post,
                      setup_attack_ticks=len(warmup),boss_attack_ticks=sum(bool(s['boss'] and 3000<=s['boss']['action_id']%100000000<4000) for s in samples),
+                     setup_guard_settle_seconds=.6 if warmup else 0.,
                      defensive_posture_events=useful,events=events,result=step.get('result','trial_limit'),
                      input_proof=info['input_proof'],verified_guard_blocks=len(blocks),guard_block_events=blocks)
             report['trials'].append(row);save()
+            if (args.quick and len(report['trials'])==len(modes) and len(modes)<5
+                    and not defensive_control_evidence(report['trials'])['repeatable_defensive_effect']):
+                modes.append('guard')  # At most four guard trials; still require two successful trials.
             print('[validation] '+json.dumps({k:v for k,v in row.items() if k not in ('events','input_proof')}),flush=True)
             if rec and (mode=='attack' or len(report['trials']) in (3,6)):
                 video=rec.save_mp4(args.output/f'trial_{len(report["trials"])}.mp4')
