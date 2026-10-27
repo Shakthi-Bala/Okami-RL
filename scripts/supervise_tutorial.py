@@ -17,6 +17,7 @@ from sekirogym.utils import notify
 from sekirogym.envs.tutorial_env import restore_checkpoint
 from sekirogym.policy_selection import summary,decision
 from sekirogym.checkpoint_archive import archive_policy
+from sekirogym.engagement_gate import assess,adaptation
 
 k=ctypes.WinDLL('kernel32',use_last_error=True)
 k.OpenProcess.argtypes=[wt.DWORD,wt.BOOL,wt.DWORD];k.OpenProcess.restype=wt.HANDLE
@@ -77,6 +78,9 @@ def write_report(folder,state):
                       +'Run: runs/'+folder.name+'\n\n'
                       +'Reward mode: '+str(state.get('reward_mode','legacy'))+'\n\n'
                       +'Practice policy gate: '+str(state.get('last_policy_gate','not run'))+'\n\n'
+                      +'Deterministic engagement check: '+str(state.get('last_engagement_check','not run'))+'\n\n'
+                      +'Effective learning rate: '+str(state.get('effective_learning_rate','not recorded'))+'\n\n'
+                      +'Training stopped reason: '+str(state.get('training_stopped_reason','none'))+'\n\n'
                       +'Parent policy: '+str(state.get('initial_checkpoint','not recorded'))+'\n\n'
                       +'Alternating real-fight comparison with parent: '+str(state.get('compare_parent',False))+'\n\n'
                       +'Dated checkpoint archives (hash checked; no inferred promotion):\n\n```json\n'
@@ -130,6 +134,47 @@ def policy_gate(folder,state,deadline,stop):
          'Two short attempts per policy: provisional practice evidence, not proof of a real two-life win.')
     return result_report
 
+
+def engagement_check(folder,state,deadline,stop):
+    """A short deterministic check between workers; no live model is overwritten."""
+    latest=folder/'latest.zip'
+    output=folder/'engagement_checks'/str(time.time_ns());output.mkdir(parents=True)
+    bound=min(deadline-90,time.time()+12*60)
+    command=[sys.executable,'-u',str(ROOT/'scripts/benchmark_tutorial.py'),'--output',str(output),
+             '--checkpoint',str(latest),'--episodes','2','--seconds','30',
+             '--loss-hp-fraction',str(state['loss_hp_fraction']),'--reward-mode',state['reward_mode'],
+             '--deadline-epoch',str(bound),'--no-scripted','--no-media']
+    with (output/'check.log').open('w') as out,(output/'check.err.log').open('w') as err:
+        child=subprocess.Popen(command,cwd=ROOT,stdout=out,stderr=err,creationflags=subprocess.CREATE_NO_WINDOW)
+        state.update(phase='checking_engagement',pid=child.pid)
+        while alive(child.pid) and time.time()<bound+15 and not stop.exists():
+            (folder/'supervisor.json').write_text(json.dumps(state,indent=2));time.sleep(3)
+        kill_tree(child.pid)
+    state.update(phase='supervising',pid=None)
+    path=output/'benchmark.json'
+    report=json.loads(path.read_text()) if path.exists() else {}
+    result=assess(report,str(latest));result['evidence']=str(path.relative_to(ROOT))
+    # Archive every tested candidate, including rejected behavior, before rollback.
+    if latest.exists():
+        result['candidate_archive']=archive_policy(latest,ROOT/'runs/daily_checkpoints',
+            role='tested_candidate',run=folder.name,date=state['session_date'])
+    reference=folder/'engaging_policy.zip'
+    if result['status']=='engaging':
+        shutil.copy2(latest,reference)
+    elif result['status']=='reject':
+        from stable_baselines3 import PPO
+        steps=metrics(folder)['checkpoint_steps']
+        source=reference if reference.exists() else Path(state['initial_checkpoint'])
+        model=PPO.load(source,device='cpu');model.num_timesteps=steps;model.save(latest)
+        count=state.get('engagement_rejections',0)+1
+        adjustment=adaptation(count,state['effective_learning_rate'],state['effective_entropy'])
+        state.update(engagement_rejections=count,effective_learning_rate=adjustment['learning_rate'],
+                     effective_entropy=adjustment['entropy'])
+        result.update(rollback_source=str(source),adjustment=adjustment)
+    (output/'decision.json').write_text(json.dumps(result,indent=2))
+    post(f'Deterministic engagement check: {result}. A passing check is not a verified boss win.')
+    return result
+
 def main():
     ap=argparse.ArgumentParser()
     ap.add_argument('--hours',type=float,default=6)
@@ -148,7 +193,9 @@ def main():
     ap.add_argument('--learning-rate',type=float,default=3e-4)
     ap.add_argument('--n-steps',type=int,default=256)
     ap.add_argument('--recovery-cooldowns',type=int,default=0)
-    ap.add_argument('--reward-mode',choices=('legacy','net-posture'),default='legacy')
+    ap.add_argument('--reward-mode',choices=('legacy','net-posture','engagement'),default='legacy')
+    ap.add_argument('--adaptive-engagement',action='store_true')
+    ap.add_argument('--chunk-minutes',type=float,default=60)
     ap.add_argument('--policy-gates',action='store_true')
     ap.add_argument('--session-date',default=dt.datetime.now().astimezone().date().isoformat())
     ap.add_argument('--compare-parent',action='store_true',
@@ -158,6 +205,8 @@ def main():
     start=time.time();deadline=min(start+args.hours*3600,args.deadline_epoch or float('inf'))
     if args.compare_parent and (not args.full_eval or not args.init_checkpoint):
         ap.error('compare-parent requires full-eval and an explicit init-checkpoint')
+    if not 5<=args.chunk_minutes<=60:ap.error('chunk-minutes must be between 5 and 60')
+    if args.adaptive_engagement and not args.init_checkpoint:ap.error('adaptive-engagement needs an explicit parent')
     training_deadline=deadline-((40 if args.compare_parent else 25)*60 if args.full_eval else 0)
     state=dict(session=dt.datetime.now(dt.timezone.utc).strftime('%Y%m%d_%H%M%S'),
                started_utc=dt.datetime.now(dt.timezone.utc).isoformat(),deadline=deadline,
@@ -166,6 +215,8 @@ def main():
                loss_hp_fraction=args.loss_hp_fraction,max_seconds=args.max_seconds,
                initial_checkpoint=str(args.init_checkpoint) if args.init_checkpoint else None,
                session_date=args.session_date,compare_parent=args.compare_parent)
+    state.update(effective_learning_rate=args.learning_rate,effective_entropy=args.ent_coef,
+                 adaptive_engagement=args.adaptive_engagement)
     state['reward_mode']=args.reward_mode
     state_file=folder/'supervisor.json'
     stop=folder/'STOP';pid=args.adopt_pid;failures=0
@@ -209,6 +260,19 @@ def main():
                              'Restoring the pre-fight checkpoint and leaving Sekiro closed.',files=images[-1:] or None)
                         break
                     if failed:post(f'Trainer stopped; recovery attempt {failures}/3. Saved models and pre-fight checkpoint are preserved.')
+                    if (args.adaptive_engagement and metrics(folder)['checkpoint_steps']-last_gate_steps>=1024
+                            and time.time()+15*60<training_deadline and not stop.exists()):
+                        result=engagement_check(folder,state,training_deadline,stop)
+                        state['last_engagement_check']=result
+                        state['inconclusive_engagement_checks']=(state.get('inconclusive_engagement_checks',0)+1
+                            if result['status']=='inconclusive' else 0)
+                        last_gate_steps=metrics(folder)['checkpoint_steps']
+                        try:write_report(folder,state)
+                        except Exception as exc:print(f'[supervisor] check report commit failed: {exc}',flush=True)
+                        if result.get('adjustment',{}).get('stop') or state['inconclusive_engagement_checks']>=2:
+                            state['training_stopped_reason']='Repeated deterministic check failures; no further blind training'
+                            post(state['training_stopped_reason']+'. Training stopped early; preserved rollback policy will receive final evaluation.')
+                            break
                     if (args.policy_gates and '[train] finished' in log and
                             metrics(folder)['checkpoint_steps']-last_gate_steps>=10000 and
                             time.time()+25*60<training_deadline and not stop.exists()):
@@ -225,13 +289,14 @@ def main():
                     if (folder/'train.err.log').exists():
                         (archive/f'train_{time.time_ns()}.err.log').write_bytes((folder/'train.err.log').read_bytes())
                 out=(folder/'train.log').open('w');err=(folder/'train.err.log').open('w')
-                hours=min(1,(training_deadline-time.time())/3600)
+                hours=min(args.chunk_minutes/60,(training_deadline-time.time())/3600)
                 command=[sys.executable,'-u',str(ROOT/'scripts/train_ppo.py'),'--target','genichiro_tutorial',
                          '--run',args.run,'--init-from','ppo_yamauchi_2lives_v1','--hours',str(hours),
                          '--max-seconds',str(args.max_seconds),'--n-steps',str(args.n_steps),'--summary-minutes','10','--audio',
                          '--practice-lives',str(args.practice_lives),'--loss-hp-fraction',str(args.loss_hp_fraction),
                          '--video-width',str(args.video_width),'--video-fps',str(args.video_fps),
-                         '--gamma',str(args.gamma),'--ent-coef',str(args.ent_coef),'--learning-rate',str(args.learning_rate)]
+                         '--gamma',str(args.gamma),'--ent-coef',str(state['effective_entropy']),
+                         '--learning-rate',str(state['effective_learning_rate'])]
                 command.extend(['--reward-mode',args.reward_mode])
                 if args.init_checkpoint:command.extend(['--init-checkpoint',str(args.init_checkpoint)])
                 child=subprocess.Popen(command,cwd=ROOT,stdout=out,stderr=err,creationflags=subprocess.CREATE_NO_WINDOW)

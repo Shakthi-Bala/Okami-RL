@@ -26,7 +26,8 @@ def main():
     ap.add_argument('--episodes',type=int,default=2)
     ap.add_argument('--seconds',type=float,default=30)
     ap.add_argument('--loss-hp-fraction',type=float,default=.35)
-    ap.add_argument('--reward-mode',choices=('legacy','net-posture'),default='legacy')
+    ap.add_argument('--reward-mode',choices=('legacy','net-posture','engagement'),default='legacy')
+    ap.add_argument('--no-media',action='store_true',help='Do not wait for optional encoding during health checks')
     ap.add_argument('--deadline-epoch',type=float,required=True)
     ap.add_argument('--no-scripted',action='store_true')
     args=ap.parse_args()
@@ -46,7 +47,8 @@ def main():
         def on_end(self,info):pass
     listener=Listener()
     try:
-        rec=RollingRecorder(seconds=8,fps=24,width=1280,audio_dir=args.output/'audio')
+        if not args.no_media:
+            rec=RollingRecorder(seconds=8,fps=24,width=1280,audio_dir=args.output/'audio')
         env=TutorialGenichiroEnv(practice_lives=1,loss_hp_fraction=args.loss_hp_fraction,
                                 reward_mode=args.reward_mode,max_seconds=args.seconds,
                                 on_episode_end=listener.on_end)
@@ -57,7 +59,8 @@ def main():
             for episode in range(args.episodes):
                 if time.time()>args.deadline_epoch or env.stop_file.exists():
                     raise RuntimeError('Benchmark time limit / stop reached')
-                obs,_=env.reset();rec._ensure_alive()
+                obs,_=env.reset()
+                if rec:rec._ensure_alive()
                 min_hp=min_post=1.
                 while True:
                     if time.time()>args.deadline_epoch or env.stop_file.exists():
@@ -78,8 +81,8 @@ def main():
                 rows.append(row)
                 (args.output/'benchmark.json').write_text(json.dumps(report,indent=2))
                 print('[benchmark] '+json.dumps({k:row[k] for k in ('controller','result','ep_seconds','lives_taken','peak_hp_damage','peak_posture_pressure')}),flush=True)
-            clip=rec.save_mp4(args.output/f'controller_{len(rows)}.mp4')
-            gif=rec.save_gif(args.output/f'controller_{len(rows)}.gif',caption=label.split('\\')[-1]+' - practice benchmark')
+            clip=rec.save_mp4(args.output/f'controller_{len(rows)}.mp4') if rec else None
+            gif=rec.save_gif(args.output/f'controller_{len(rows)}.gif',caption=label.split('\\')[-1]+' - practice benchmark') if rec else None
             last=[r for r in rows if r['controller']==label]
             try:
                 notify(f'Practice benchmark: {label}; '+

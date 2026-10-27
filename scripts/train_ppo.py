@@ -262,7 +262,7 @@ def main() -> None:
     ap.add_argument('--learning-rate',type=float,default=3e-4)
     ap.add_argument('--target-kl',type=float,default=None,
                     help='PPO update limit; tutorial default .03, zero disables')
-    ap.add_argument('--reward-mode',choices=('legacy','net-posture'),default='legacy')
+    ap.add_argument('--reward-mode',choices=('legacy','net-posture','engagement'),default='legacy')
     args = ap.parse_args()
     run_dir = ROOT / "runs" / args.run
     (run_dir / "checkpoints").mkdir(parents=True, exist_ok=True)
@@ -301,8 +301,9 @@ def main() -> None:
                                                               n_epochs=model.n_epochs), indent=2))
     print(f'[train] PPO target KL: {target_kl}; optimization diagnostics enabled', flush=True)
     (run_dir/'reward_config.json').write_text(json.dumps(dict(mode=args.reward_mode,posture_damage_weight=6,
-        hp_damage_weight=8,hp_loss_weight=4,posture_recovery_penalty=args.reward_mode=='net-posture',
-        terminal_hp_before_refill=True),indent=2))
+        hp_damage_weight=8,hp_loss_weight=4,posture_recovery_penalty=args.reward_mode in ('net-posture','engagement'),
+        terminal_hp_before_refill=True,disengagement_weight=.08 if args.reward_mode=='engagement' else .015,
+        disengagement_limit_ticks=30 if args.reward_mode=='engagement' else None),indent=2))
     safe_notify(f"🚀 **Training initializing**: PPO vs `{args.target}`, run `{args.run}`, up to {args.hours:g} h. "
                 f"GIFs: first 10 milestones and every 25th; MP4: first 3 and every 25th. Charts every {args.summary_minutes:g} min."
                 + (f" Tutorial simulated {args.practice_lives}-life PRACTICE only; no real full combat victories." if tracker.practice else ""))

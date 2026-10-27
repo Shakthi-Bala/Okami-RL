@@ -33,6 +33,22 @@ class MenuTests(unittest.TestCase):
         env.start=env.home=(0,0,0);env.zone=boss;env.leash=45;env.ep_return=0
         return env
 
+    def test_prolonged_disengagement_is_a_failure_without_timeout_bootstrapping(self):
+        env=self._combat_env()
+        env.menu_paused=False;env.reward_mode='engagement';env.disengaged_steps=29
+        env.episode=1;env.ep_start=0;env.recoveries=1
+        env.pad=SimpleNamespace(release_all=Mock());env.on_episode_end=Mock()
+        player,boss=env.prev[:2]
+        env._read=lambda:(dataclasses.replace(player,x=9),boss,True,[])
+        with patch('sekirogym.envs.tutorial_env.time.perf_counter',side_effect=itertools.count(1)):
+            env.t_next=0
+            _,reward,terminated,truncated,info=env.step(7)
+        self.assertTrue(terminated)
+        self.assertFalse(truncated)
+        self.assertEqual(info['result'],'disengaged')
+        self.assertLess(reward,-8)
+        self.assertTrue(env.guardian.protected)
+
     def test_episode_media_is_requested_before_waiting_for_pause(self):
         env=self._combat_env()
         env.menu_paused=False;env.loss_hp_fraction=.9

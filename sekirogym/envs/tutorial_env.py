@@ -17,7 +17,7 @@ from pathlib import Path
 from sekirogym.game import SekiroMemory
 from sekirogym.game.memory import find_pid
 from .soldier_env import SoldierEnv, _Track, _dist, _P
-from .combat_reward import combat_reward
+from .combat_reward import combat_reward,disengagement_steps
 from sekirogym.capture.menu_monitor import MenuMonitor
 
 ROOT=Path(__file__).resolve().parents[2]
@@ -119,7 +119,7 @@ class TutorialGuard:
 
 class TutorialGenichiroEnv(SoldierEnv):
     def __init__(self,target='genichiro_tutorial',practice_lives=1,reward_mode='legacy',**kwargs):
-        if reward_mode not in ('legacy','net-posture'):raise ValueError('Unknown reward mode')
+        if reward_mode not in ('legacy','net-posture','engagement'):raise ValueError('Unknown reward mode')
         self.reward_mode=reward_mode
         if not CHECKPOINT.exists() or hashlib.sha256(CHECKPOINT.read_bytes()).hexdigest()!=CHECKPOINT_HASH:
             raise RuntimeError('Verified pre-fight checkpoint required')
@@ -475,6 +475,7 @@ class TutorialGenichiroEnv(SoldierEnv):
         self.ep_return,self.ep_start=0.,time.time()
         self.prev=cur; self.t_next=time.perf_counter()+self.dt
         self.evasion_run=0
+        self.disengaged_steps=0
         self.action_counts=[0]*10
         self.locked_steps=self.engaged_steps=0
         self.combat_totals=dict(dealt_hp=0.,dealt_post=0.,took_hp=0.)
@@ -523,6 +524,8 @@ class TutorialGenichiroEnv(SoldierEnv):
                                            mode=self.reward_mode,
                                            state_refilled=bool(outcome or observed_life>life_before_step))
             info.update(components,boss_action=tg.action_id)
+            self.disengaged_steps=disengagement_steps(getattr(self,'disengaged_steps',0),
+                                                     components['distance'],self.reward_mode)
             if tg.attacking:
                 self.attack_steps+=1
                 self.known_attack_steps+=int(tg.action_id%100000000 in self.action_vocab)
@@ -545,6 +548,8 @@ class TutorialGenichiroEnv(SoldierEnv):
         elif outcome=='win':
             outcome='win'; reward+=5; term=True
         elif outcome=='hp_safety_reset': trunc=True
+        elif getattr(self,'disengaged_steps',0)>=30:
+            outcome='disengaged';reward-=8;term=True
         elif self.steps>=self.max_steps: outcome='timeout'; reward-=5; trunc=True
         elif me.y<min(self.start[1],self.home[1])-5 or _dist(me,self.zone)>self.leash:
             outcome='left_zone'; reward-=5; trunc=True
