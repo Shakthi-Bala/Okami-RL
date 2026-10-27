@@ -408,6 +408,22 @@ class TutorialGenichiroEnv(SoldierEnv):
                 print(f'[tutorial] reset recovery {attempt+1}/2: {exc}',flush=True)
                 if attempt or self.stop_file.exists():raise
 
+    def _ensure_reset_lock(self,cur):
+        """Recover a dropped lock after the protected teleport/probe settles."""
+        if not self.guardian or not self.guardian.protected:
+            raise RuntimeError('Reset lock recovery requires preparation protection')
+        for attempt in range(3):
+            if not cur[0] or cur[0].dead or not cur[1]:break
+            if cur[2]:return cur
+            if self.stop_file.exists():raise RuntimeError('Stop requested during reset lock recovery')
+            self.pad.tap('lock_on',hold_s=.15)
+            time.sleep(.35)
+            cur=self._read()
+            if cur[2]:
+                print(f'[tutorial] restored lock after input probe: attempt {attempt+1}',flush=True)
+                return cur
+        raise RuntimeError('Lock-on lost after playable-input verification and bounded reacquisition')
+
     def _reset_once(self,*,seed=None,options=None):
         if self.need_restart or not self.combat_ready:
             self._new_session()
@@ -463,8 +479,7 @@ class TutorialGenichiroEnv(SoldierEnv):
         self.game.set_hp_posture(self.game.player_ins(),me.hp_max,me.posture_max)
         self.game.set_hp_posture(self.target_ins,boss.hp_max,boss.posture_max)
         time.sleep(.1)
-        cur=self._read()
-        if not cur[2]:raise RuntimeError('Lock-on lost after playable-input verification')
+        cur=self._ensure_reset_lock(self._read())
         self.guardian.outcome=None
         self.guardian.terminal_player=None
         self.guardian.life_events=0

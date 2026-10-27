@@ -81,6 +81,30 @@ class SafetyTests(unittest.TestCase):
 
 
 class PauseClockTests(unittest.TestCase):
+    def test_post_probe_lock_recovers_without_reloading_the_game(self):
+        from unittest.mock import Mock
+        from pathlib import Path
+        env=TutorialGenichiroEnv.__new__(TutorialGenichiroEnv)
+        env.guardian=types.SimpleNamespace(protected=True)
+        env.stop_file=Path('__nonexistent_reset_stop__')
+        player=CharacterState(1,320,320,120,120,0,0,0)
+        boss=CharacterState(2,1598,1598,660,660,4,0,0)
+        unlocked=(player,boss,False,[]);locked=(player,boss,True,[])
+        env.pad=types.SimpleNamespace(tap=Mock())
+        env._read=Mock(side_effect=[unlocked,locked])
+        with patch('sekirogym.envs.tutorial_env.time.sleep'):
+            self.assertEqual(env._ensure_reset_lock(unlocked),locked)
+        self.assertEqual(env.pad.tap.call_count,2)
+
+    def test_post_probe_recovery_cannot_write_or_act_during_policy_combat(self):
+        from unittest.mock import Mock
+        env=TutorialGenichiroEnv.__new__(TutorialGenichiroEnv)
+        env.guardian=types.SimpleNamespace(protected=False)
+        env.pad=types.SimpleNamespace(tap=Mock())
+        with self.assertRaisesRegex(RuntimeError,'preparation protection'):
+            env._ensure_reset_lock((None,None,False,[]))
+        env.pad.tap.assert_not_called()
+
     def test_learner_pause_does_not_age_the_observed_boss_move(self):
         from sekirogym.envs.soldier_env import _Track
         from unittest.mock import Mock
