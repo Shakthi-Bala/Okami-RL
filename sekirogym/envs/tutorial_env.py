@@ -332,7 +332,9 @@ class TutorialGenichiroEnv(SoldierEnv):
                 if not diagnostic_saved and now>diagnostic_after:
                     self._save_setup_diagnostic('waiting_for_player');diagnostic_saved=True
                 if focused and now-last_menu>2:
-                    self.pad.tap('jump'); last_menu=now
+                    # Loading/title screens may update slowly. A three-frame
+                    # combat tap can be missed by their confirmation dialog.
+                    self.pad.tap('jump',hold_s=.25); last_menu=now
                 time.sleep(.1); continue
             if me.dead: raise RuntimeError('Died while preparing the restored tutorial')
             # Preparation protection runs continuously; no max-HP experiment.
