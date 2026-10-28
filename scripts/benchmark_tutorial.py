@@ -28,6 +28,8 @@ def main():
     ap.add_argument('--loss-hp-fraction',type=float,default=.35)
     ap.add_argument('--reward-mode',choices=('legacy','net-posture','engagement'),default='legacy')
     ap.add_argument('--no-media',action='store_true',help='Do not wait for optional encoding during health checks')
+    ap.add_argument('--stochastic',action='store_true')
+    ap.add_argument('--seed',type=int,default=20261028)
     ap.add_argument('--deadline-epoch',type=float,required=True)
     ap.add_argument('--no-scripted',action='store_true')
     args=ap.parse_args()
@@ -41,7 +43,8 @@ def main():
     args.output.mkdir(parents=True,exist_ok=True)
     rows=[];env=None;rec=None;demo_obs=[];demo_actions=[]
     report=dict(practice_only=True,full_victory_verified=False,rows=rows,
-                seconds=args.seconds,loss_hp_fraction=args.loss_hp_fraction,reward_mode=args.reward_mode)
+                seconds=args.seconds,loss_hp_fraction=args.loss_hp_fraction,reward_mode=args.reward_mode,
+                deterministic=not args.stochastic,policy_seed=args.seed if args.stochastic else None)
     class Listener:
         dir=args.output
         def on_end(self,info):pass
@@ -57,6 +60,7 @@ def main():
         for label,model in controllers:
             env.action_vocab=tuple(getattr(model,'sekiro_action_vocab',ACTION_VOCAB)) if model else GENICHIRO_ACTION_VOCAB
             for episode in range(args.episodes):
+                if model and args.stochastic:model.set_random_seed(args.seed+episode)
                 if time.time()>args.deadline_epoch or env.stop_file.exists():
                     raise RuntimeError('Benchmark time limit / stop reached')
                 obs,_=env.reset()
@@ -65,7 +69,7 @@ def main():
                 while True:
                     if time.time()>args.deadline_epoch or env.stop_file.exists():
                         raise RuntimeError('Benchmark time limit / stop reached')
-                    if model:action=int(model.predict(obs,deterministic=True)[0])
+                    if model:action=int(model.predict(obs,deterministic=not args.stochastic)[0])
                     elif label=='scripted_guard':action=3
                     else:
                         action=reactive_action(env.prev)
@@ -77,6 +81,7 @@ def main():
                         min_post=min(min_post,boss.posture/boss.posture_max)
                     if term or trunc:break
                 row=dict(info,controller=label,benchmark_episode=episode+1,
+                         deterministic=not args.stochastic,policy_seed=args.seed+episode if args.stochastic else None,
                          peak_hp_damage=1-min_hp,peak_posture_pressure=1-min_post)
                 rows.append(row)
                 (args.output/'benchmark.json').write_text(json.dumps(report,indent=2))

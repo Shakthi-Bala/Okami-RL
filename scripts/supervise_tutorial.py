@@ -137,7 +137,7 @@ def policy_gate(folder,state,deadline,stop):
 
 
 def engagement_check(folder,state,deadline,stop):
-    """A short deterministic check between workers; no live model is overwritten."""
+    """A frozen-policy check between workers; no live model is overwritten."""
     latest=folder/'latest.zip'
     output=folder/'engagement_checks'/str(time.time_ns());output.mkdir(parents=True)
     seconds=state.get('engagement_check_seconds',30)
@@ -146,6 +146,7 @@ def engagement_check(folder,state,deadline,stop):
              '--checkpoint',str(latest),'--episodes','2','--seconds',str(seconds),
              '--loss-hp-fraction',str(state['loss_hp_fraction']),'--reward-mode',state['reward_mode'],
              '--deadline-epoch',str(bound),'--no-scripted','--no-media']
+    if state.get('stochastic_policy'):command.extend(['--stochastic','--seed','20261028'])
     with (output/'check.log').open('w') as out,(output/'check.err.log').open('w') as err:
         child=subprocess.Popen(command,cwd=ROOT,stdout=out,stderr=err,creationflags=subprocess.CREATE_NO_WINDOW)
         state.update(phase='checking_engagement',pid=child.pid)
@@ -156,6 +157,7 @@ def engagement_check(folder,state,deadline,stop):
     path=output/'benchmark.json'
     report=json.loads(path.read_text()) if path.exists() else {}
     result=assess(report,str(latest));result['evidence']=str(path.relative_to(ROOT))
+    result['deterministic']=not state.get('stochastic_policy',False)
     # Archive every tested candidate, including rejected behavior, before rollback.
     if latest.exists():
         result['candidate_archive']=archive_policy(latest,ROOT/'runs/daily_checkpoints',
@@ -180,7 +182,7 @@ def engagement_check(folder,state,deadline,stop):
                      effective_entropy=adjustment['entropy'])
         result.update(rollback_source=str(source),adjustment=adjustment)
     (output/'decision.json').write_text(json.dumps(result,indent=2))
-    post(f'Deterministic engagement check: {result}. A passing check is not a verified boss win.')
+    post(f'Frozen-policy engagement check: {result}. A passing check is not a verified boss win.')
     return result
 
 def main():
@@ -206,6 +208,7 @@ def main():
     ap.add_argument('--engagement-check-seconds',type=float,default=30)
     ap.add_argument('--protected-reference',type=Path,
                     help='Explicit preserved rollback reference; a non-winning health check cannot replace it')
+    ap.add_argument('--stochastic-policy',action='store_true',help='Use seeded policy sampling in checks and real evaluation')
     ap.add_argument('--chunk-minutes',type=float,default=60)
     ap.add_argument('--policy-gates',action='store_true')
     ap.add_argument('--session-date',default=dt.datetime.now().astimezone().date().isoformat())
@@ -231,6 +234,7 @@ def main():
     state.update(effective_learning_rate=args.learning_rate,effective_entropy=args.ent_coef,
                  adaptive_engagement=args.adaptive_engagement,
                  engagement_check_seconds=args.engagement_check_seconds,
+                 stochastic_policy=args.stochastic_policy,
                  protected_reference=str(args.protected_reference) if args.protected_reference else None)
     state['reward_mode']=args.reward_mode
     state_file=folder/'supervisor.json'
@@ -355,6 +359,7 @@ def main():
             if args.compare_parent:
                 eval_command.extend(['--checkpoint',str(args.init_checkpoint),
                                      '--checkpoint',str(folder/'latest.zip')])
+            if args.stochastic_policy:eval_command.extend(['--stochastic','--seed','20261028'])
             with (folder/'eval.log').open('w') as out,(folder/'eval.err.log').open('w') as err:
                 child=subprocess.Popen(eval_command,
                     cwd=ROOT,stdout=out,stderr=err,creationflags=subprocess.CREATE_NO_WINDOW)

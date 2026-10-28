@@ -45,7 +45,7 @@ def restore_attempt_checkpoint(env, restore):
     restore()
 
 
-def fight(env, model, folder, seconds, assisted):
+def fight(env, model, folder, seconds, assisted, deterministic=True):
     from sekirogym.game import SekiroMemory
     from sekirogym.envs.soldier_env import _Track
 
@@ -138,7 +138,7 @@ def fight(env, model, folder, seconds, assisted):
                             deathblow_inputs += 1
                             row['deathblow_input'] = True
                         elif now>=assist_until:
-                            action, _ = model.predict(env._obs(cur), deterministic=True)
+                            action, _ = model.predict(env._obs(cur), deterministic=deterministic)
                             env._apply(int(action))
                             env.last_action = int(action)
                             row['action'] = int(action)
@@ -171,6 +171,8 @@ def main():
     ap.add_argument('--checkpoint',type=Path,action='append',
                     help='Frozen model; repeat to alternate policies under the same real-fight conditions')
     ap.add_argument('--deadline-epoch',type=float,default=float('inf'))
+    ap.add_argument('--stochastic',action='store_true',help='Sample the frozen policy, matching training action selection')
+    ap.add_argument('--seed',type=int,default=20261028,help='Policy sampling seed; does not make game physics deterministic')
     ap.add_argument('--deathblow-assist', action='store_true',
                     help='explicitly add a scripted attack when posture breaks; logged as assistance')
     args = ap.parse_args()
@@ -189,7 +191,8 @@ def main():
     folder = args.output_dir or ROOT/'recordings'/('genichiro_eval_'+dt.datetime.now(dt.timezone.utc).strftime('%Y%m%d_%H%M%S'))
     folder.mkdir(parents=True)
     report = dict(policy=policies[0]['path'], policy_sha256=policies[0]['sha256'],policies=policies,
-                  deterministic=True, training=False, deathblow_assist=args.deathblow_assist,
+                  deterministic=not args.stochastic, policy_seed=args.seed if args.stochastic else None,
+                  training=False, deathblow_assist=args.deathblow_assist,
                   verified_full_wins=0, victory_verification='Review both actual deathblows in footage',
                   attempts=[], checkpoint_restored=False)
     env = None
@@ -203,10 +206,13 @@ def main():
                 report['incomplete_reason']='Insufficient time for another setup, fight, and restore'
                 break
             model=models[policy_index]
+            sampling_seed=args.seed+(number-1)//len(models)
+            if args.stochastic:model.set_random_seed(sampling_seed)
             env.action_vocab=tuple(getattr(model,'sekiro_action_vocab',ACTION_VOCAB))
             report['checkpoint_restored'] = False
             try:
-                row = fight(env, model, folder/f'attempt_{number:02}', args.fight_seconds, args.deathblow_assist)
+                row = fight(env, model, folder/f'attempt_{number:02}', args.fight_seconds, args.deathblow_assist,
+                            deterministic=not args.stochastic)
             except Exception as exc:
                 row = dict(result='evaluation_error', error=f'{type(exc).__name__}: {exc}', verified_full_win=False)
             finally:
@@ -214,7 +220,8 @@ def main():
                 restore_attempt_checkpoint(env, restore_checkpoint)
                 report['checkpoint_restored'] = True
             row.update(policy=policies[policy_index]['path'],policy_sha256=policies[policy_index]['sha256'],
-                       policy_index=policy_index)
+                       policy_index=policy_index,deterministic=not args.stochastic,
+                       policy_seed=sampling_seed if args.stochastic else None)
             report['attempts'].append(row)
             (folder/'evaluation.json').write_text(json.dumps(report,indent=2))
             print(f'[eval] attempt {number}: {row["result"]}; {folder}',flush=True)
