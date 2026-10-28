@@ -77,13 +77,21 @@ class EvidenceTests(unittest.TestCase):
         from scripts.evaluate_tutorial_fight import fight
 
         class Memory:
-            def __init__(self):
+            def __init__(self,allow_writes=False):
                 self.mem=SimpleNamespace(pid=123)
                 self._chr_cache={}
+                self.allow_writes=allow_writes
+                self.write_calls=0
             def close(self): pass
             def target_handle(self):return 0x1000C032
             def set_hp_posture(self,*args):
-                raise AssertionError('Combat must never refill stats')
+                if not self.allow_writes:raise AssertionError('Combat must never refill stats')
+                self.write_calls+=1;return True
+            def set_player_position(self,*args):
+                if not self.allow_writes:raise AssertionError('Combat must never teleport')
+                self.write_calls+=1;return True
+            set_position=set_player_position
+            def player_ins(self):return 1
 
         class Pad:
             def release_all(self): pass
@@ -91,15 +99,19 @@ class EvidenceTests(unittest.TestCase):
         class Environment:
             target_handle=0x1000C032
             target_ins=456
+            start=(-377,0,0)
+            home=(-381,0,0)
             dt=.1
             def __init__(self,stop):
                 self.stop_file=stop
-                self.game=Memory()
+                self.game=Memory(allow_writes=True)
+                self.preparation_memory=self.game
                 self.guardian=SimpleNamespace(close=lambda:None)
                 self.samples=iter([boss(),boss(hp=1,posture=0),boss()]
                                   +[boss(hp=0,posture=0)]*20)
             def _new_session(self): pass
             def reset(self):self._new_session()
+            def _prepare_terminal_pause(self):pass
             def _pause(self,value): pass
             def assert_playing(self): pass
             def _read(self):
@@ -135,6 +147,8 @@ class EvidenceTests(unittest.TestCase):
             self.assertEqual(row['result'],'victory_candidate_requires_review')
             self.assertFalse(row['verified_full_win'])
             self.assertEqual(row['deathblow_inputs'],0)
+            self.assertEqual(env.preparation_memory.write_calls,4)
+            self.assertEqual(readonly.write_calls,0)
 
 
 if __name__=='__main__':

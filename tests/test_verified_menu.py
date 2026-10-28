@@ -63,6 +63,23 @@ class MenuTests(unittest.TestCase):
         self.assertTrue(terminated)
         self.assertEqual(events,[('capture','loss'),('pause',True)])
 
+    def test_terminal_observation_is_frozen_before_preparation_and_menu_time(self):
+        env=self._combat_env()
+        env.menu_paused=False;env.loss_hp_fraction=.9;env.reward_mode='engagement'
+        env.episode=1;env.ep_start=0;env.recoveries=1
+        env.pad=SimpleNamespace(release_all=Mock())
+        events=[];terminal_observation=object()
+        env._obs=lambda cur:events.append('observation') or terminal_observation
+        env.on_episode_end=lambda info:events.append('capture')
+        env._prepare_terminal_pause=lambda:events.append('prepare')
+        env._pause=lambda paused:events.append('pause')
+        with patch('sekirogym.envs.tutorial_env.time.perf_counter',side_effect=itertools.count(1)):
+            env.t_next=0
+            observed,_,terminated,_,_=env.step(0)
+        self.assertTrue(terminated)
+        self.assertIs(observed,terminal_observation)
+        self.assertEqual(events,['observation','capture','prepare','pause'])
+
     def test_damage_during_menu_transition_remains_in_combat_reward(self):
         env=self._combat_env()
         with patch('sekirogym.envs.tutorial_env.time.perf_counter',side_effect=itertools.count(1)):

@@ -594,6 +594,9 @@ class TutorialGenichiroEnv(SoldierEnv):
         self.ep_return+=reward
         self.prev=cur
         if term or trunc:
+            # Freeze all observation features, including move age, before any
+            # protected repositioning or menu wait can advance their clocks.
+            observation=self._obs(cur)
             self.guardian.protected=True; self.pad.release_all()
             info.update(result=outcome,episode=self.episode,ep_return=self.ep_return,ep_steps=self.steps,
                         ep_seconds=time.time()-self.ep_start,lives_taken=self.guardian.life_events,recoveries=self.recoveries)
@@ -613,7 +616,9 @@ class TutorialGenichiroEnv(SoldierEnv):
                 self.pad.release_all();self.need_restart=True
                 info['control_recovery_required']=True
                 print(f'[tutorial] completed episode requires checkpoint recovery: {exc}',flush=True)
-        return self._obs(cur),float(reward),term,trunc,info
+        else:
+            observation=self._obs(cur)
+        return observation,float(reward),term,trunc,info
 
     def quiesce_for_recovery(self):
         """Stop simulation after failed pause, preserving the collected rollout."""

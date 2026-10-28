@@ -45,15 +45,29 @@ def restore_attempt_checkpoint(env, restore):
     restore()
 
 
+def prepare_fight_start(env):
+    """All separation and stat writes finish before combat becomes read-only."""
+    env.reset()
+    env.guardian.protected=True
+    env._prepare_terminal_pause()
+    env._pause(True)
+    me,boss,*_=env._read()
+    if not me or me.dead or not boss or boss.dead:
+        raise RuntimeError('Fight actors unavailable during protected preparation')
+    if not all((env.game.set_player_position(*env.start),
+                env.game.set_position(env.target_ins,*env.home),
+                env.game.set_hp_posture(env.game.player_ins(),me.hp_max,me.posture_max),
+                env.game.set_hp_posture(env.target_ins,boss.hp_max,boss.posture_max))):
+        raise RuntimeError('Paused full-fight preparation restore failed')
+
+
 def fight(env, model, folder, seconds, assisted, deterministic=True):
     from sekirogym.game import SekiroMemory
     from sekirogym.envs.soldier_env import _Track
 
     # reset() prepares protected first-life combat. Only the loop below runs
     # the fight; never call the practice step() after protection is removed.
-    env.reset()
-    env.guardian.protected=True
-    env._pause(True)
+    prepare_fight_start(env)
     env.guardian.close()
     env.guardian = None
     pid = env.game.mem.pid
