@@ -140,9 +140,10 @@ def engagement_check(folder,state,deadline,stop):
     """A short deterministic check between workers; no live model is overwritten."""
     latest=folder/'latest.zip'
     output=folder/'engagement_checks'/str(time.time_ns());output.mkdir(parents=True)
-    bound=min(deadline-90,time.time()+12*60)
+    seconds=state.get('engagement_check_seconds',30)
+    bound=min(deadline-90,time.time()+(20 if seconds>30 else 12)*60)
     command=[sys.executable,'-u',str(ROOT/'scripts/benchmark_tutorial.py'),'--output',str(output),
-             '--checkpoint',str(latest),'--episodes','2','--seconds','30',
+             '--checkpoint',str(latest),'--episodes','2','--seconds',str(seconds),
              '--loss-hp-fraction',str(state['loss_hp_fraction']),'--reward-mode',state['reward_mode'],
              '--deadline-epoch',str(bound),'--no-scripted','--no-media']
     with (output/'check.log').open('w') as out,(output/'check.err.log').open('w') as err:
@@ -160,12 +161,18 @@ def engagement_check(folder,state,deadline,stop):
         result['candidate_archive']=archive_policy(latest,ROOT/'runs/daily_checkpoints',
             role='tested_candidate',run=folder.name,date=state['session_date'])
     reference=folder/'engaging_policy.zip'
+    champion=folder/'practice_champion.zip'
     if result['status']=='engaging':
         shutil.copy2(latest,reference)
+        if result.get('lives_taken',0)>0:
+            shutil.copy2(latest,champion)
+            result['practice_champion']=True
     elif result['status']=='reject':
         from stable_baselines3 import PPO
         steps=metrics(folder)['checkpoint_steps']
-        source=reference if reference.exists() else Path(state['initial_checkpoint'])
+        protected=state.get('protected_reference')
+        source=(champion if champion.exists() else Path(protected) if protected else
+                reference if reference.exists() else Path(state['initial_checkpoint']))
         model=PPO.load(source,device='cpu');model.num_timesteps=steps;model.save(latest)
         count=state.get('engagement_rejections',0)+1
         adjustment=adaptation(count,state['effective_learning_rate'],state['effective_entropy'])
@@ -196,6 +203,9 @@ def main():
     ap.add_argument('--recovery-cooldowns',type=int,default=0)
     ap.add_argument('--reward-mode',choices=('legacy','net-posture','engagement'),default='legacy')
     ap.add_argument('--adaptive-engagement',action='store_true')
+    ap.add_argument('--engagement-check-seconds',type=float,default=30)
+    ap.add_argument('--protected-reference',type=Path,
+                    help='Explicit preserved rollback reference; a non-winning health check cannot replace it')
     ap.add_argument('--chunk-minutes',type=float,default=60)
     ap.add_argument('--policy-gates',action='store_true')
     ap.add_argument('--session-date',default=dt.datetime.now().astimezone().date().isoformat())
@@ -208,6 +218,8 @@ def main():
         ap.error('compare-parent requires full-eval and an explicit init-checkpoint')
     if not 5<=args.chunk_minutes<=60:ap.error('chunk-minutes must be between 5 and 60')
     if args.adaptive_engagement and not args.init_checkpoint:ap.error('adaptive-engagement needs an explicit parent')
+    if not 10<=args.engagement_check_seconds<=90:ap.error('engagement-check-seconds must be 10 to 90')
+    if args.protected_reference and not args.protected_reference.is_file():ap.error('protected-reference does not exist')
     training_deadline=deadline-((40 if args.compare_parent else 25)*60 if args.full_eval else 0)
     state=dict(session=dt.datetime.now(dt.timezone.utc).strftime('%Y%m%d_%H%M%S'),
                started_utc=dt.datetime.now(dt.timezone.utc).isoformat(),deadline=deadline,
@@ -217,7 +229,9 @@ def main():
                initial_checkpoint=str(args.init_checkpoint) if args.init_checkpoint else None,
                session_date=args.session_date,compare_parent=args.compare_parent)
     state.update(effective_learning_rate=args.learning_rate,effective_entropy=args.ent_coef,
-                 adaptive_engagement=args.adaptive_engagement)
+                 adaptive_engagement=args.adaptive_engagement,
+                 engagement_check_seconds=args.engagement_check_seconds,
+                 protected_reference=str(args.protected_reference) if args.protected_reference else None)
     state['reward_mode']=args.reward_mode
     state_file=folder/'supervisor.json'
     stop=folder/'STOP';pid=args.adopt_pid;failures=0

@@ -15,7 +15,7 @@ def assess(report, controller):
     attacks=sum(r.get('action_counts',[0]*10)[1] for r in rows)
     moving=sum(sum(r.get('action_counts',[0]*10)[5:9]) for r in rows)
     ticks=sum(sum(r.get('action_counts',[0]*10)) for r in rows)
-    collapsed=engaged<.5 or (damage<.01 and posture<.02 and lives==0)
+    collapsed=lives==0 and (engaged<.5 or (damage<.01 and posture<.02))
     return dict(status='reject' if collapsed else 'engaging',engaged_fraction=engaged,
                 hp_damage=damage,posture_pressure=posture,lives_taken=lives,
                 attacks=attacks,movement_fraction=moving/max(1,ticks),

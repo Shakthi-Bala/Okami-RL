@@ -81,6 +81,31 @@ class SafetyTests(unittest.TestCase):
 
 
 class PauseClockTests(unittest.TestCase):
+    def test_terminal_pause_separation_cannot_act_during_policy_combat(self):
+        from unittest.mock import Mock
+        env=TutorialGenichiroEnv.__new__(TutorialGenichiroEnv)
+        env.guardian=types.SimpleNamespace(protected=False)
+        env.pad=types.SimpleNamespace(press=Mock())
+        with self.assertRaisesRegex(RuntimeError,'requires protection'):env._prepare_terminal_pause()
+        env.pad.press.assert_not_called()
+
+    def test_terminal_pause_uses_verified_preparation_point_and_keeps_terminal_sample(self):
+        from unittest.mock import Mock
+        env=TutorialGenichiroEnv.__new__(TutorialGenichiroEnv)
+        env.guardian=types.SimpleNamespace(protected=True)
+        env.home=(-394.,-43.85,188.);env.start=(-390.,-43.7,188.);env.target_ins=2
+        me=CharacterState(1,320,320,120,120,-390.,-43.7,188.)
+        boss=CharacterState(2,1598,1598,660,660,*env.home)
+        env._read=lambda:(me,boss,True,[])
+        env.prev=object();terminal=env.prev
+        env.game=types.SimpleNamespace(set_position=Mock(return_value=True),set_player_position=Mock(return_value=True))
+        env.pad=types.SimpleNamespace(press=Mock(),release_all=Mock())
+        with patch('sekirogym.envs.tutorial_env.time.sleep'):
+            self.assertTrue(env._prepare_terminal_pause())
+        env.game.set_position.assert_called_once_with(2,*env.home)
+        env.game.set_player_position.assert_called_once_with(-388.,env.home[1]+.15,188.)
+        self.assertIs(env.prev,terminal)
+
     def test_post_probe_lock_recovers_without_reloading_the_game(self):
         from unittest.mock import Mock
         from pathlib import Path

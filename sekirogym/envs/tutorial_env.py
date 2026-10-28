@@ -424,6 +424,25 @@ class TutorialGenichiroEnv(SoldierEnv):
                 return cur
         raise RuntimeError('Lock-on lost after playable-input verification and bounded reacquisition')
 
+    def _prepare_terminal_pause(self):
+        """Separate actors after the recorded episode, never during policy combat."""
+        if not self.guardian or not self.guardian.protected:
+            raise RuntimeError('Terminal pause preparation requires protection')
+        me,boss,*_=self._read()
+        if not me or me.dead or me.x>0 or not boss:return False
+        dx,dz=self.start[0]-self.home[0],self.start[2]-self.home[2]
+        distance=(dx*dx+dz*dz)**.5
+        if distance<.01:return False
+        # This is the same six-unit preparation point used by the verified
+        # movement probe. Terminal reward and observation were already captured.
+        if not all((self.game.set_position(self.target_ins,*self.home),
+                    self.game.set_player_position(self.home[0]+6*dx/distance,
+                                                  self.home[1]+.15,self.home[2]+6*dz/distance))):
+            raise RuntimeError('Terminal pause preparation position write failed')
+        self.pad.press('guard');time.sleep(.6);self.pad.release_all()
+        print('[tutorial] separated actors after completed episode for pause',flush=True)
+        return True
+
     def _reset_once(self,*,seed=None,options=None):
         if self.need_restart or not self.combat_ready:
             self._new_session()
@@ -584,7 +603,9 @@ class TutorialGenichiroEnv(SoldierEnv):
             info.update(reward_mode=self.reward_mode,reward_audit=self.reward_audit)
             if self.on_episode_end: self.on_episode_end(info)
             # Capture policy footage before a potentially long menu wait.
-            try:self._pause(True)
+            try:
+                if self.reward_mode=='engagement':self._prepare_terminal_pause()
+                self._pause(True)
             except RuntimeError as exc:
                 # The fight transition is valid even if its subsequent menu
                 # request fails. Return it, then let Gym reset from the file

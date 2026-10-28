@@ -33,6 +33,10 @@ class EngagementGateTests(unittest.TestCase):
         self.assertEqual(assess(report,'candidate')['status'],'inconclusive')
         self.assertEqual(assess(self.report(lock_fraction=.4),'candidate')['status'],'inconclusive')
 
+    def test_first_life_success_takes_priority_over_time_spent_retreating(self):
+        result=assess(self.report(lives_taken=1,engaged_fraction=.4),'candidate')
+        self.assertEqual(result['status'],'engaging')
+
     def test_adjustment_is_bounded_and_repeated_failure_stops(self):
         first=adaptation(1,.00005,.01)
         self.assertFalse(first['stop']);self.assertEqual(first['learning_rate'],.000025)
@@ -70,13 +74,16 @@ class EngagementGateTests(unittest.TestCase):
                 with torch.no_grad():
                     for parameter in model.policy.parameters():parameter.add_(1)
                 model.num_timesteps=2048;model.save(folder/'latest.zip')
+                model.save(folder/'engaging_policy.zip')  # A non-winning health reference must not replace the protected parent.
                 state=dict(loss_hp_fraction=.35,reward_mode='engagement',session_date='2026-10-27',
-                           initial_checkpoint=str(parent),effective_learning_rate=.00005,effective_entropy=.01)
+                           initial_checkpoint=str(parent),protected_reference=str(parent),engagement_check_seconds=60,
+                           effective_learning_rate=.00005,effective_entropy=.01)
                 report=self.report()
                 for row in report['rows']:row['controller']=str(folder/'latest.zip')
                 class Child:
                     pid=123
                     def __init__(self,command,**kwargs):
+                        assert float(command[command.index('--seconds')+1])==60
                         output=Path(command[command.index('--output')+1])
                         (output/'benchmark.json').write_text(json.dumps(report))
                 with patch.object(supervisor,'ROOT',root),patch.object(supervisor.subprocess,'Popen',Child), \
