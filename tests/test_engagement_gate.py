@@ -5,7 +5,7 @@ from pathlib import Path
 import tempfile
 from unittest.mock import patch
 
-from sekirogym.engagement_gate import assess,adaptation
+from sekirogym.engagement_gate import assess,adaptation,performance_check
 from sekirogym.envs.combat_reward import combat_reward,disengagement_steps
 from sekirogym.game import CharacterState
 
@@ -42,6 +42,39 @@ class EngagementGateTests(unittest.TestCase):
         self.assertFalse(first['stop']);self.assertEqual(first['learning_rate'],.000025)
         self.assertGreaterEqual(first['entropy'],.02)
         self.assertTrue(adaptation(2,first['learning_rate'],first['entropy'])['stop'])
+
+    def test_engaged_losing_plateau_is_rejected_after_three_checks(self):
+        row=assess(self.report(engaged_fraction=.98,peak_hp_damage=.1,
+                               peak_posture_pressure=.2),'candidate')
+        history={}
+        for n in range(3):
+            result,history=performance_check(row,row,history)
+            self.assertEqual(result['status'],'reject' if n==2 else 'engaging')
+        self.assertEqual(history['stale_checks'],3)
+
+    def test_pressure_gain_resets_patience_but_cannot_drift_to_lower_baseline(self):
+        parent=assess(self.report(engaged_fraction=.98,peak_hp_damage=.1,
+                                  peak_posture_pressure=.2),'candidate')
+        better=dict(parent,hp_damage=.25)
+        result,history=performance_check(better,parent,{'stale_checks':2})
+        self.assertTrue(result['improved']);self.assertEqual(history['stale_checks'],0)
+        for _ in range(3):result,history=performance_check(parent,parent,history)
+        self.assertEqual(result['status'],'reject')
+        self.assertAlmostEqual(history['best_pressure'],.35)
+
+    def test_incomplete_parent_does_not_count_toward_plateau(self):
+        parent=dict(status='inconclusive')
+        result,history=performance_check(dict(status='engaging'),parent,{'stale_checks':2})
+        self.assertEqual(result['status'],'inconclusive')
+        self.assertEqual(history,{'stale_checks':2})
+
+    def test_reproduced_life_success_and_lost_parent_success(self):
+        parent=assess(self.report(lives_taken=1,engaged_fraction=.98,
+                                  peak_hp_damage=.5,peak_posture_pressure=1),'candidate')
+        result,history=performance_check(parent,parent,{'stale_checks':2})
+        self.assertEqual(result['status'],'engaging');self.assertEqual(history['stale_checks'],0)
+        result,_=performance_check(dict(parent,lives_taken=0),parent,{})
+        self.assertEqual(result['status'],'reject')
 
     def test_nearby_combat_resets_disengagement_clock(self):
         self.assertEqual(disengagement_steps(29,4,'engagement'),0)

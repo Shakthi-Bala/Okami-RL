@@ -1,0 +1,17 @@
+# Genichiro continuation with bounded plateau detection
+
+Authorized cutoff: October 31, 2026, **10:45 AM America/New_York** (14:45 UTC, epoch 1793457900). Training ends at 10:05 AM; forty minutes remain for alternating frozen parent/candidate real fights and verified save restoration. Training may stop earlier on repeated failures or a plateau.
+
+Run: `runs/ppo_genichiro_plateau_v13`. Source is the unchanged October 24 policy with one video-verified real first deathblow in three attempts, zero full wins: SHA-256 `361fc1dabb470efa44f65a2b4937a20baf43a23b2dfeb4ad158465c6c6eaec29`, 54,899 source steps. Its exact copy and dated hash-verified archive are retained separately from new candidates. A new collection counter preserves learned weights and optimizer state.
+
+The October 28 run passed twelve engagement checks despite losing every practice episode. This continuation adds paired frozen practice checks against the preserved parent and a pressure high-water mark. A material gain requires HP damage plus half peak posture pressure to exceed the reference by at least 0.03 or 15%, or a higher mean life count. Reproducing life success also resets patience. Three checks without progress trigger rollback; fewer lives than the matched parent trigger immediate rollback. After one rollback with a halved learning rate and entropy at least 0.02, a second rejection stops training. Incomplete benchmarks do not count as poor combat performance; two consecutive incomplete checks stop further training.
+
+These are conservative operational heuristics using two attempts per policy, not statistical proof of improvement or a real victory. The real evaluator still requires recorded deathblow review. Paired practice controllers run sequentially, candidate then parent; real comparisons alternate policies. No claim of randomized practice order is made.
+
+Settings: engagement reward with net posture recovery accounting, normal player max HP 320, one simulated practice life, 35% remaining-HP loss cutoff, 60-second episodes, PPO learning rate 0.00005, entropy 0.02, gamma 0.995, 256-step rollouts and target KL 0.03. Twenty-five-minute workers resume saved checkpoints. No reward coefficient changes are asserted to solve the plateau.
+
+Automatic per-reset checks require actual menu detection, opposite movement and lock-on before accepting combat transitions. Existing measured guard-control evidence remains preserved; no new perfect-deflect or full control-validation result is claimed at launch. Three consecutive setup failures stop the session. Only one controller was present at launch. The elapsed-time stop timer also bounds the run if wall time moves backward.
+
+Discord updates and optional 1280-wide, 24 fps video/GIF with system-loopback audio remain enabled. Delivery and audio must be verified from actual outputs. User explicitly authorized commits and pushes this session; report pushes to `origin/main` are opt-in and failures preserve local commits. Secrets, saves, model weights and local INFO.md remain ignored.
+
+Validation before launch: **75 offline tests passed**, covering plateau rejection, pressure high-water retention, incomplete evidence, life success priority, actual PPO rollback, save/combat boundaries and opt-in report pushes. Supervisor PID at launch: 43796; consult current process inventory and `supervisor.json` instead of treating this number as ongoing proof. Combat progress is pending live verification.

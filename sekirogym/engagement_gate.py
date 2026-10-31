@@ -27,3 +27,36 @@ def adaptation(rejections, learning_rate, entropy):
     """One bounded adjustment, then stop rather than repeating failed experiments."""
     return dict(stop=rejections>=2,learning_rate=max(learning_rate*.5,.0000125),
                 entropy=max(entropy,.02))
+
+
+def performance_check(candidate, parent, history, *, patience=3):
+    """Bound a losing plateau; small practice samples never establish real wins.
+
+    Compare the parent in the same benchmark and retain a high-water mark across
+    checks. Survival and engagement alone cannot reset the stagnation counter.
+    Inconclusive checks leave history untouched.
+    """
+    history=dict(history)
+    if candidate['status']=='inconclusive' or parent['status']=='inconclusive':
+        return dict(status='inconclusive',reason='Matched practice evidence incomplete'),history
+    if candidate['status']=='reject':return candidate,history
+    score=lambda row: row['hp_damage']+.5*row['posture_pressure']
+    baseline=score(parent)
+    best=max(baseline,history.get('best_pressure',baseline))
+    best_lives=max(parent['lives_taken'],history.get('best_lives',parent['lives_taken']))
+    margin=max(.03,.15*best)
+    lives=candidate['lives_taken'];pressure=score(candidate)
+    improved=(lives>best_lives or (lives==best_lives and pressure>best+margin))
+    stale=0 if improved else history.get('stale_checks',0)+1
+    # Repeatedly reproducing a life success is useful even without higher peaks.
+    if lives>0 and lives>=best_lives:stale=0
+    rejected=stale>=patience or lives<parent['lives_taken']
+    history.update(best_pressure=max(best,pressure) if improved else best,
+                   best_lives=max(best_lives,lives),stale_checks=stale)
+    result=dict(candidate,status='reject' if rejected else 'engaging',
+                pressure=pressure,parent_pressure=baseline,improved=improved,
+                stale_checks=stale,reason=(
+                    'Repeated practice plateau or fewer lives than matched parent' if rejected else
+                    'Provisional practice progress' if improved else
+                    'No material practice gain; bounded observation continues'))
+    return result,history

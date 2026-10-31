@@ -1,7 +1,9 @@
 import tempfile
 from pathlib import Path
 import unittest
+from unittest.mock import patch
 from scripts.supervise_tutorial import metrics
+from scripts import supervise_tutorial as supervisor
 
 
 class MetricsTests(unittest.TestCase):
@@ -17,6 +19,19 @@ class MetricsTests(unittest.TestCase):
             folder=Path(directory)
             (folder/'episodes.csv').write_text('time,episode,result,return,steps,seconds,target,timesteps,lives_taken\n')
             self.assertEqual(metrics(folder)['episodes'],0)
+
+    def test_reports_push_only_with_explicit_opt_in(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root=Path(directory);folder=root/'runs/candidate';folder.mkdir(parents=True)
+            state=dict(session='test',session_date='2026-10-31',phase='supervising',
+                       started_utc='2026-10-31T08:00:00Z')
+            with patch.object(supervisor,'ROOT',root),patch.object(supervisor.subprocess,'run') as run:
+                supervisor.write_report(folder,state)
+                self.assertFalse(any(call.args[0][:2]==['git','push'] for call in run.call_args_list))
+                run.reset_mock();state['push_commits']=True
+                supervisor.write_report(folder,state)
+                self.assertEqual(run.call_args_list[-1].args[0],['git','push','origin','HEAD:main'])
+                self.assertEqual(state['last_push'],'succeeded')
 
 
 if __name__=='__main__':unittest.main()

@@ -18,7 +18,7 @@ from sekirogym.utils import notify
 from sekirogym.envs.tutorial_env import restore_checkpoint
 from sekirogym.policy_selection import summary,decision
 from sekirogym.checkpoint_archive import archive_policy
-from sekirogym.engagement_gate import assess,adaptation
+from sekirogym.engagement_gate import assess,adaptation,performance_check
 
 k=ctypes.WinDLL('kernel32',use_last_error=True)
 k.OpenProcess.argtypes=[wt.DWORD,wt.BOOL,wt.DWORD];k.OpenProcess.restype=wt.HANDLE
@@ -80,6 +80,7 @@ def write_report(folder,state):
                       +'Reward mode: '+str(state.get('reward_mode','legacy'))+'\n\n'
                       +'Practice policy gate: '+str(state.get('last_policy_gate','not run'))+'\n\n'
                       +'Deterministic engagement check: '+str(state.get('last_engagement_check','not run'))+'\n\n'
+                      +'Plateau tracking: '+str(state.get('performance_history','not enabled'))+'\n\n'
                       +'Effective learning rate: '+str(state.get('effective_learning_rate','not recorded'))+'\n\n'
                       +'Training stopped reason: '+str(state.get('training_stopped_reason','none'))+'\n\n'
                       +'Parent policy: '+str(state.get('initial_checkpoint','not recorded'))+'\n\n'
@@ -91,6 +92,14 @@ def write_report(folder,state):
     subprocess.run(['git','add','--',str(relative)],cwd=ROOT,check=True)
     message=f"Update Genichiro results: {m['checkpoint_steps']:,} steps, {m['practice_wins']} practice wins"
     subprocess.run(['git','commit','--only','-m',message,'--',str(relative)],cwd=ROOT,check=True)
+    if state.get('push_commits'):
+        # Explicit opt-in; ordinary runs continue to make local commits only.
+        try:
+            subprocess.run(['git','push','origin','HEAD:main'],cwd=ROOT,check=True,timeout=60)
+            state['last_push']='succeeded'
+        except (subprocess.CalledProcessError,subprocess.TimeoutExpired) as exc:
+            state['last_push']=f'failed: {type(exc).__name__}'
+            post('Git push failed; local commits are preserved. '+state['last_push'])
 
 
 def policy_gate(folder,state,deadline,stop):
@@ -146,6 +155,8 @@ def engagement_check(folder,state,deadline,stop):
              '--checkpoint',str(latest),'--episodes','2','--seconds',str(seconds),
              '--loss-hp-fraction',str(state['loss_hp_fraction']),'--reward-mode',state['reward_mode'],
              '--deadline-epoch',str(bound),'--no-scripted','--no-media']
+    if state.get('performance_gate'):
+        command.extend(['--checkpoint',state['initial_checkpoint']])
     if state.get('stochastic_policy'):command.extend(['--stochastic','--seed','20261028'])
     with (output/'check.log').open('w') as out,(output/'check.err.log').open('w') as err:
         child=subprocess.Popen(command,cwd=ROOT,stdout=out,stderr=err,creationflags=subprocess.CREATE_NO_WINDOW)
@@ -157,6 +168,12 @@ def engagement_check(folder,state,deadline,stop):
     path=output/'benchmark.json'
     report=json.loads(path.read_text()) if path.exists() else {}
     result=assess(report,str(latest));result['evidence']=str(path.relative_to(ROOT))
+    if state.get('performance_gate'):
+        parent=assess(report,state['initial_checkpoint'])
+        result,history=performance_check(result,parent,state.get('performance_history',{}))
+        state['performance_history']=history
+        result['evidence']=str(path.relative_to(ROOT))
+        result['matched_parent']=parent
     result['deterministic']=not state.get('stochastic_policy',False)
     # Archive every tested candidate, including rejected behavior, before rollback.
     if latest.exists():
@@ -181,6 +198,10 @@ def engagement_check(folder,state,deadline,stop):
         state.update(engagement_rejections=count,effective_learning_rate=adjustment['learning_rate'],
                      effective_entropy=adjustment['entropy'])
         result.update(rollback_source=str(source),adjustment=adjustment)
+        if state.get('performance_gate'):
+            # One fresh, lower-rate exploration block after rollback, then stop
+            # on a second plateau rather than spending the entire window losing.
+            state['performance_history']['stale_checks']=0
     (output/'decision.json').write_text(json.dumps(result,indent=2))
     post(f'Frozen-policy engagement check: {result}. A passing check is not a verified boss win.')
     return result
@@ -205,6 +226,9 @@ def main():
     ap.add_argument('--recovery-cooldowns',type=int,default=0)
     ap.add_argument('--reward-mode',choices=('legacy','net-posture','engagement'),default='legacy')
     ap.add_argument('--adaptive-engagement',action='store_true')
+    ap.add_argument('--performance-gate',action='store_true',
+                    help='Compare parent and stop after repeated practice plateaus')
+    ap.add_argument('--push-commits',action='store_true',help='Push report commits to origin/main (explicit opt-in)')
     ap.add_argument('--engagement-check-seconds',type=float,default=30)
     ap.add_argument('--protected-reference',type=Path,
                     help='Explicit preserved rollback reference; a non-winning health check cannot replace it')
@@ -221,6 +245,7 @@ def main():
         ap.error('compare-parent requires full-eval and an explicit init-checkpoint')
     if not 5<=args.chunk_minutes<=60:ap.error('chunk-minutes must be between 5 and 60')
     if args.adaptive_engagement and not args.init_checkpoint:ap.error('adaptive-engagement needs an explicit parent')
+    if args.performance_gate and not args.adaptive_engagement:ap.error('performance-gate requires adaptive-engagement')
     if not 10<=args.engagement_check_seconds<=90:ap.error('engagement-check-seconds must be 10 to 90')
     if args.protected_reference and not args.protected_reference.is_file():ap.error('protected-reference does not exist')
     training_deadline=deadline-((40 if args.compare_parent else 25)*60 if args.full_eval else 0)
@@ -232,6 +257,7 @@ def main():
                initial_checkpoint=str(args.init_checkpoint) if args.init_checkpoint else None,
                session_date=args.session_date,compare_parent=args.compare_parent)
     state.update(effective_learning_rate=args.learning_rate,effective_entropy=args.ent_coef,
+                 performance_gate=args.performance_gate,push_commits=args.push_commits,
                  adaptive_engagement=args.adaptive_engagement,
                  engagement_check_seconds=args.engagement_check_seconds,
                  stochastic_policy=args.stochastic_policy,
@@ -256,7 +282,8 @@ def main():
     post(f'Overnight supervision active for at most {args.hours:g} hours. Run: {args.run}. '
          f'Simulated {args.practice_lives}-life practice; real-fight evaluation at end: {args.full_eval}. '
          f'Video width {args.video_width}, {args.video_fps} fps; optional system-loopback audio. '
-         'Automatic checkpoint recovery; stop after 3 consecutive setup failures. Local Git commits only, no push.')
+         'Automatic checkpoint recovery; stop after 3 consecutive setup failures. '
+         +('Report commits pushed to origin/main.' if args.push_commits else 'Local Git commits only, no push.'))
     try:
         while time.time()<training_deadline and not stop.exists():
             if not alive(pid):
