@@ -78,6 +78,8 @@ def write_report(folder,state):
                       +'Latest saved PPO timesteps: '+str(m['checkpoint_steps'])+'\n\n'
                       +'Run: runs/'+folder.name+'\n\n'
                       +'Reward mode: '+str(state.get('reward_mode','legacy'))+'\n\n'
+                      +'Scripted guard assistance: '+str(state.get('guard_support',False))
+                      +' (mode '+str(state.get('guard_mode','none'))+'). This is an explicitly assisted hybrid when enabled.\n\n'
                       +'Practice policy gate: '+str(state.get('last_policy_gate','not run'))+'\n\n'
                       +'Deterministic engagement check: '+str(state.get('last_engagement_check','not run'))+'\n\n'
                       +'Plateau tracking: '+str(state.get('performance_history','not enabled'))+'\n\n'
@@ -239,6 +241,10 @@ def main():
                     help='Compare parent and stop after repeated practice plateaus')
     ap.add_argument('--push-commits',action='store_true',help='Push report commits to origin/main (explicit opt-in)')
     ap.add_argument('--imitation-data',type=Path,help='Successful-trajectory rehearsal dataset for learner workers')
+    ap.add_argument('--guard-support',action='store_true',help='Hybrid idle-to-guard assistance, logged in policy metadata')
+    ap.add_argument('--guard-mode',choices=('idle','threat'),default='idle')
+    ap.add_argument('--eval-reserve-minutes',type=float,
+                    help='Explicit final-evaluation reserve, at least 25 minutes')
     ap.add_argument('--evaluation-reference',type=Path,help='Explicit original policy for final real comparison')
     ap.add_argument('--engagement-check-seconds',type=float,default=30)
     ap.add_argument('--protected-reference',type=Path,
@@ -257,11 +263,13 @@ def main():
     if not 5<=args.chunk_minutes<=60:ap.error('chunk-minutes must be between 5 and 60')
     if args.adaptive_engagement and not args.init_checkpoint:ap.error('adaptive-engagement needs an explicit parent')
     if args.performance_gate and not args.adaptive_engagement:ap.error('performance-gate requires adaptive-engagement')
+    if args.eval_reserve_minutes is not None and args.eval_reserve_minutes<25:ap.error('Evaluation reserve must be at least 25 minutes')
     for path in (args.imitation_data,args.evaluation_reference):
         if path is not None and not path.is_file():ap.error(f'Required input does not exist: {path}')
     if not 10<=args.engagement_check_seconds<=90:ap.error('engagement-check-seconds must be 10 to 90')
     if args.protected_reference and not args.protected_reference.is_file():ap.error('protected-reference does not exist')
-    training_deadline=deadline-((40 if args.compare_parent else 25)*60 if args.full_eval else 0)
+    reserve=args.eval_reserve_minutes or (40 if args.compare_parent else 25)
+    training_deadline=deadline-(reserve*60 if args.full_eval else 0)
     state=dict(session=dt.datetime.now(dt.timezone.utc).strftime('%Y%m%d_%H%M%S'),
                started_utc=dt.datetime.now(dt.timezone.utc).isoformat(),deadline=deadline,
                phase='supervising',pid=args.adopt_pid,attempts=0,restored=False,
@@ -270,6 +278,8 @@ def main():
                initial_checkpoint=str(args.init_checkpoint) if args.init_checkpoint else None,
                session_date=args.session_date,compare_parent=args.compare_parent)
     state.update(effective_learning_rate=args.learning_rate,effective_entropy=args.ent_coef,
+                 guard_support=args.guard_support,
+                 guard_mode=args.guard_mode,
                  imitation_data=str(args.imitation_data) if args.imitation_data else None,
                  evaluation_reference=str(args.evaluation_reference) if args.evaluation_reference else None,
                  performance_gate=args.performance_gate,push_commits=args.push_commits,
@@ -368,6 +378,7 @@ def main():
                          '--gamma',str(args.gamma),'--ent-coef',str(state['effective_entropy']),
                          '--learning-rate',str(state['effective_learning_rate'])]
                 command.extend(['--reward-mode',args.reward_mode])
+                if args.guard_support:command.extend(['--guard-support','--guard-mode',args.guard_mode])
                 if args.imitation_data:command.extend(['--imitation-data',str(args.imitation_data)])
                 if args.init_checkpoint:command.extend(['--init-checkpoint',str(args.init_checkpoint)])
                 child=subprocess.Popen(command,cwd=ROOT,stdout=out,stderr=err,creationflags=subprocess.CREATE_NO_WINDOW)

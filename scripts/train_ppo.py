@@ -284,6 +284,8 @@ def main() -> None:
                     help='PPO update limit; tutorial default .03, zero disables')
     ap.add_argument('--reward-mode',choices=('legacy','net-posture','engagement'),default='legacy')
     ap.add_argument('--imitation-data',type=Path,help='Optional successful-trajectory rehearsal between PPO rollouts')
+    ap.add_argument('--guard-support',action='store_true',help='Explicit hybrid: idle becomes guard near an attacking boss')
+    ap.add_argument('--guard-mode',choices=('idle','threat'),default='idle')
     args = ap.parse_args()
     run_dir = ROOT / "runs" / args.run
     (run_dir / "checkpoints").mkdir(parents=True, exist_ok=True)
@@ -295,7 +297,8 @@ def main() -> None:
     env_class = TutorialGenichiroEnv if args.target == "genichiro_tutorial" else SoldierEnv
     try:
         tutorial_options=dict(practice_lives=args.practice_lives,loss_hp_fraction=args.loss_hp_fraction,
-                              reward_mode=args.reward_mode) if tracker.practice else {}
+                              reward_mode=args.reward_mode,guard_support=args.guard_support,guard_mode=args.guard_mode,
+                              diagnostics_path=run_dir/'combat_trace.jsonl' if args.guard_support else None) if tracker.practice else {}
         env = env_class(target=args.target, max_seconds=args.max_seconds, on_episode_end=tracker.on_episode_end,**tutorial_options)
         env.episode = len(tracker.rows)
     except Exception:
@@ -327,10 +330,18 @@ def main() -> None:
         disengagement_limit_ticks=30 if args.reward_mode=='engagement' else None),indent=2))
     safe_notify(f"🚀 **Training initializing**: PPO vs `{args.target}`, run `{args.run}`, up to {args.hours:g} h. "
                 f"GIFs: first 10 milestones and every 25th; MP4: first 3 and every 25th. Charts every {args.summary_minutes:g} min."
-                + (f" Tutorial simulated {args.practice_lives}-life PRACTICE only; no real full combat victories." if tracker.practice else ""))
+                + (f" Tutorial simulated {args.practice_lives}-life PRACTICE only; no real full combat victories." if tracker.practice else "")
+                + (f" EXPLICIT HYBRID guard assistance ({args.guard_mode}); real evaluation also uses scripted deathblow completion." if args.guard_support else ""))
     if adapt_action_vocabulary(model,env.action_vocab,ACTION_VOCAB):
         print('[train] Changed move-ID vocabulary: neutralized incompatible input weights; preserved 48-feature network',flush=True)
     (run_dir/'action_vocabulary.json').write_text(json.dumps(model.sekiro_action_vocab))
+    model.sekiro_guard_support=args.guard_support
+    model.sekiro_guard_mode=args.guard_mode
+    model.sekiro_deathblow_assist=args.guard_support
+    (run_dir/'controller_contract.json').write_text(json.dumps(dict(guard_support=args.guard_support,
+        guard_mode=args.guard_mode,
+        deathblow_assist_in_real_evaluation=args.guard_support,
+        label='hybrid scripted defense assistance' if args.guard_support else 'learned policy'),indent=2))
     hooks = Hooks(env, tracker, run_dir, time.time() + args.hours * 3600, imitation_data=args.imitation_data)
     try:
         model.learn(total_timesteps=10_000_000, callback=hooks, reset_num_timesteps=not latest.exists())

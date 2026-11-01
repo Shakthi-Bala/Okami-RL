@@ -43,6 +43,17 @@ class SafetyTests(unittest.TestCase):
     def test_only_posture_break_counts_win(self):
         self.fake.boss=dataclasses.replace(self.fake.boss,posture=0)
         self.wait();self.assertEqual(self.guard.outcome,'win');self.assertEqual(self.fake.boss.posture,660)
+
+    def test_hp_finish_is_not_cut_off_at_fifteen_percent(self):
+        self.fake.boss=dataclasses.replace(self.fake.boss,hp=100)
+        time.sleep(.025)
+        self.assertIsNone(self.guard.outcome)
+        self.assertEqual(self.fake.boss.hp,100)
+        self.fake.boss=dataclasses.replace(self.fake.boss,hp=1)
+        self.wait()
+        self.assertEqual(self.guard.outcome,'win')
+        self.assertEqual(self.guard.life_events,1)
+        self.assertEqual(self.fake.boss.hp,1598)
     def test_missing_player_requires_recovery(self):
         self.fake.player=None
         self.wait();self.assertEqual(self.guard.outcome,'lost_player')

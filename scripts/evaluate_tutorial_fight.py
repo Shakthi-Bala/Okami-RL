@@ -64,6 +64,9 @@ def prepare_fight_start(env):
 def fight(env, model, folder, seconds, assisted, deterministic=True):
     from sekirogym.game import SekiroMemory
     from sekirogym.envs.soldier_env import _Track
+    from sekirogym.hybrid import guard_idle_action
+    guard_support=bool(getattr(model,'sekiro_guard_support',False))
+    assisted=assisted or bool(getattr(model,'sekiro_deathblow_assist',False))
 
     # reset() prepares protected first-life combat. Only the loop below runs
     # the fight; never call the practice step() after protection is removed.
@@ -153,6 +156,9 @@ def fight(env, model, folder, seconds, assisted, deterministic=True):
                             row['deathblow_input'] = True
                         elif now>=assist_until:
                             action, _ = model.predict(env._obs(cur), deterministic=deterministic)
+                            row['requested_action']=int(action)
+                            if guard_support:action=guard_idle_action(int(action),cur,getattr(model,'sekiro_guard_mode','idle'))
+                            row['guard_override']=int(action)!=row['requested_action']
                             env._apply(int(action))
                             env.last_action = int(action)
                             row['action'] = int(action)
@@ -172,6 +178,7 @@ def fight(env, model, folder, seconds, assisted, deterministic=True):
             stop_capture(capture, stop)
     return dict(result=result, seconds=time.monotonic()-started if started else 0,
                 evidence=asdict(evidence), deathblow_inputs=deathblow_inputs,
+                guard_assistance=guard_support,
                 deathblow_assist=assisted, verified_full_win=False,
                 review_required=True, video=str(video), capture_exit_code=capture.returncode)
 
@@ -202,11 +209,16 @@ def main():
     policies=[dict(path=str(path),sha256=hashlib.sha256(path.read_bytes()).hexdigest())
               for path in model_paths]
     models=[PPO.load(path,device='cpu') for path in model_paths]
+    for metadata,model in zip(policies,models):
+        metadata.update(guard_assistance=bool(getattr(model,'sekiro_guard_support',False)),
+                        guard_mode=getattr(model,'sekiro_guard_mode','idle'),
+                        deathblow_assist=args.deathblow_assist or bool(getattr(model,'sekiro_deathblow_assist',False)))
     folder = args.output_dir or ROOT/'recordings'/('genichiro_eval_'+dt.datetime.now(dt.timezone.utc).strftime('%Y%m%d_%H%M%S'))
     folder.mkdir(parents=True)
     report = dict(policy=policies[0]['path'], policy_sha256=policies[0]['sha256'],policies=policies,
                   deterministic=not args.stochastic, policy_seed=args.seed if args.stochastic else None,
-                  training=False, deathblow_assist=args.deathblow_assist,
+                  training=False, deathblow_assist=args.deathblow_assist or any(bool(getattr(m,'sekiro_deathblow_assist',False)) for m in models),
+                  guard_assistance=any(bool(getattr(m,'sekiro_guard_support',False)) for m in models),
                   verified_full_wins=0, victory_verification='Review both actual deathblows in footage',
                   attempts=[], checkpoint_restored=False)
     env = None
@@ -261,7 +273,7 @@ def main():
         notify(f'Full tutorial fight evaluation finished: {len(report["attempts"])} attempts. '
                f'Results: {[r["result"] for r in report["attempts"]]}. '
                'No automatic full-win claims; footage must confirm both deathblows. '
-               f'Deathblow assistance: {args.deathblow_assist}. Recordings: {folder.name}. '
+                f'Deathblow assistance in comparison: {report["deathblow_assist"]}; guard assistance: {report["guard_assistance"]}. Recordings: {folder.name}. '
                f'Checkpoint restored: {report["checkpoint_restored"]}.')
     except Exception as exc:
         print(f'[discord] {type(exc).__name__}: {exc}',flush=True)

@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import threading
 import time
+from collections import deque
 
 import vgamepad as vg
 
@@ -44,6 +45,8 @@ class Gamepad:
         self._pad = vg.VX360Gamepad()
         self._lock = threading.Lock()
         self._timers: dict[str, threading.Timer] = {}
+        self.trace_enabled=False
+        self._events=deque(maxlen=4096)
         self.release_all()
         time.sleep(connect_wait_s)  # give Windows/the game time to see the new controller
 
@@ -70,21 +73,38 @@ class Gamepad:
             self._cancel_timer(name)
             self._set(name, True)
             self._pad.update()
+            if self.trace_enabled:self._events.append(dict(monotonic=time.perf_counter(),button=name,down=True))
 
     def release(self, name: str) -> None:
         with self._lock:
             self._cancel_timer(name)
             self._set(name, False)
             self._pad.update()
+            if self.trace_enabled:self._events.append(dict(monotonic=time.perf_counter(),button=name,down=False))
+
+    def drain_events(self):
+        with self._lock:
+            events=list(self._events);self._events.clear()
+        return events
 
     def tap(self, name: str, hold_s: float = DEFAULT_TAP_S) -> None:
         """Press now, release after hold_s seconds without blocking the caller."""
-        self.press(name)
-        timer = threading.Timer(hold_s, self.release, args=(name,))
-        timer.daemon = True
         with self._lock:
+            self._cancel_timer(name)
+            self._set(name,True);self._pad.update()
+            if self.trace_enabled:self._events.append(dict(monotonic=time.perf_counter(),button=name,down=True))
+            # A canceled callback can already be waiting for the lock. It must
+            # not release a newer tap/hold that replaced it.
+            def release_current():
+                with self._lock:
+                    if self._timers.get(name) is not timer:return
+                    self._timers.pop(name,None)
+                    self._set(name,False);self._pad.update()
+                    if self.trace_enabled:self._events.append(dict(monotonic=time.perf_counter(),button=name,down=False))
+            timer=threading.Timer(hold_s,release_current)
+            timer.daemon=True
             self._timers[name] = timer
-        timer.start()
+            timer.start()
 
     def move(self, x: float, y: float) -> None:
         """Left stick in [-1, 1]; y = +1 is forward. (0, 0) stops."""

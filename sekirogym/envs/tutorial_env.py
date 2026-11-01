@@ -100,7 +100,7 @@ class TutorialGuard:
                             self.rearm_since=self.rearm_since or now
                             if now-self.rearm_since>=.5:self.break_armed=True
                         else:self.rearm_since=None
-                    if self.break_armed and boss.posture<=0:
+                    if self.break_armed and (boss.posture<=0 or boss.hp<=1):
                         self.life_events+=1
                         self.grace_until=now+4
                         self.break_armed=False
@@ -108,8 +108,6 @@ class TutorialGuard:
                         if self.life_events>=self.lives:
                             self.outcome='win'; self.protected=True
                         self.game.set_hp_posture(self.game.find_chr(BOSS_HANDLE),boss.hp_max,boss.posture_max)
-                    elif boss.hp<=.15*boss.hp_max:
-                        self.outcome='hp_safety_reset'; self.protected=True; self.grace_until=now+4
                 if self.protected or now<self.grace_until or not self.break_armed:
                     self.game.set_hp_posture(self.game.find_chr(BOSS_HANDLE),boss.hp_max,boss.posture_max)
         except Exception as exc:
@@ -121,9 +119,13 @@ class TutorialGuard:
 
 
 class TutorialGenichiroEnv(SoldierEnv):
-    def __init__(self,target='genichiro_tutorial',practice_lives=1,reward_mode='legacy',**kwargs):
+    def __init__(self,target='genichiro_tutorial',practice_lives=1,reward_mode='legacy',
+                 guard_support=False,guard_mode='idle',diagnostics_path=None,**kwargs):
         if reward_mode not in ('legacy','net-posture','engagement'):raise ValueError('Unknown reward mode')
         self.reward_mode=reward_mode
+        self.guard_support=guard_support
+        self.guard_mode=guard_mode
+        self.diagnostics_path=Path(diagnostics_path) if diagnostics_path else None
         if not CHECKPOINT.exists() or hashlib.sha256(CHECKPOINT.read_bytes()).hexdigest()!=CHECKPOINT_HASH:
             raise RuntimeError('Verified pre-fight checkpoint required')
         if not find_pid(): subprocess.Popen([str(GAME_EXE)],cwd=GAME_EXE.parent)
@@ -132,6 +134,7 @@ class TutorialGenichiroEnv(SoldierEnv):
         kwargs.setdefault('loss_hp_fraction',.7)
         kwargs.setdefault('win_hp_fraction',1.)
         super().__init__(target=target,**kwargs)
+        self.pad.trace_enabled=bool(self.diagnostics_path)
         if practice_lives not in (1,2): raise ValueError('Practice lives must be 1 or 2')
         self.lives=practice_lives
         self.guardian=None
@@ -513,6 +516,7 @@ class TutorialGenichiroEnv(SoldierEnv):
         self.evasion_run=0
         self.disengaged_steps=0
         self.action_counts=[0]*10
+        self.guard_overrides=0
         self.locked_steps=self.engaged_steps=0
         self.combat_totals=dict(dealt_hp=0.,dealt_post=0.,took_hp=0.)
         self.reward_audit=dict(posture_credit=0.,hp_credit=0.,hp_loss_cost=0.,
@@ -521,12 +525,22 @@ class TutorialGenichiroEnv(SoldierEnv):
         return self._obs(cur),dict(target=BOSS_HANDLE,practice_only=True,input_proof=input_proof)
 
     def step(self,action):
+        requested_action=int(action)
         if not self.guardian.thread.is_alive(): raise RuntimeError('Tutorial monitor stopped')
         if self.menu_paused:
             # Retain the previous combat sample: damage while the game accepts
             # the menu transition must still contribute to the next reward.
             self._pause(False); self.t_next=time.perf_counter()+self.dt
         self.assert_playing()
+        command_time=time.perf_counter()
+        before_state=None
+        if getattr(self,'guard_support',False) or getattr(self,'diagnostics_path',None):
+            before_state=self._read()
+        if getattr(self,'guard_support',False):
+            from sekirogym.hybrid import guard_idle_action
+            action=guard_idle_action(requested_action,before_state,getattr(self,'guard_mode','idle'))
+        overridden=int(action)!=requested_action
+        self.guard_overrides=getattr(self,'guard_overrides',0)+int(overridden)
         self.guardian.protected=False
         before=self.guardian.outcome
         if not before and self.game.target_handle()!=BOSS_HANDLE and self.steps%10==0:
@@ -547,6 +561,19 @@ class TutorialGenichiroEnv(SoldierEnv):
             me=terminal_player
             cur=(me,*cur[1:])
         info=dict(target=BOSS_HANDLE,late_s=late,practice_only=True)
+        info.update(requested_action=requested_action,executed_action=int(action),
+                    guard_override=overridden,guard_assistance=getattr(self,'guard_support',False))
+        if getattr(self,'diagnostics_path',None):
+            self.diagnostics_path.parent.mkdir(parents=True,exist_ok=True)
+            def snapshot(state):
+                return dict(player=dataclasses.asdict(state[0]) if state[0] else None,
+                            boss=dataclasses.asdict(state[1]) if state[1] else None,locked=state[2])
+            trace=dict(wall_time=time.time(),command_monotonic=command_time,
+                       sampled_monotonic=time.perf_counter(),episode=self.episode,tick=self.steps,
+                       requested_action=requested_action,action=int(action),guard_override=overridden,
+                       before=snapshot(before_state),**snapshot(cur),
+                       submitted_button_events=self.pad.drain_events())
+            with self.diagnostics_path.open('a') as output:output.write(json.dumps(trace)+'\n')
         reward=-.002; combat_part=-.002; term=trunc=False
         life_before_step=self.life
         observed_life=min(self.guardian.life_events+1,self.lives)
@@ -604,6 +631,7 @@ class TutorialGenichiroEnv(SoldierEnv):
                         engaged_fraction=self.engaged_steps/max(1,self.steps),combat_totals=self.combat_totals,
                         attack_id_coverage=self.known_attack_steps/max(1,self.attack_steps))
             info.update(reward_mode=self.reward_mode,reward_audit=self.reward_audit)
+            info['guard_overrides']=getattr(self,'guard_overrides',0)
             if self.on_episode_end: self.on_episode_end(info)
             # Capture policy footage before a potentially long menu wait.
             try:

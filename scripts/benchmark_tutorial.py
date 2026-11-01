@@ -6,6 +6,7 @@ from pathlib import Path
 import statistics
 import sys
 import time
+import subprocess
 
 ROOT=Path(__file__).resolve().parents[1]
 sys.path.insert(0,str(ROOT))
@@ -32,6 +33,8 @@ def main():
     ap.add_argument('--seed',type=int,default=20261028)
     ap.add_argument('--deadline-epoch',type=float,required=True)
     ap.add_argument('--no-scripted',action='store_true')
+    ap.add_argument('--trace',action='store_true',help='Timestamped pre/post state and submitted buttons')
+    ap.add_argument('--full-clips',action='store_true',help='Full silent diagnostic clips with per-frame wall timestamps')
     args=ap.parse_args()
     if not 0<=args.loss_hp_fraction<1:ap.error('loss-hp-fraction must be in [0,1)')
     from stable_baselines3 import PPO
@@ -41,7 +44,7 @@ def main():
     from sekirogym.capture import RollingRecorder
     from sekirogym.utils import notify
     args.output.mkdir(parents=True,exist_ok=True)
-    rows=[];env=None;rec=None;demo_obs=[];demo_actions=[]
+    rows=[];env=None;rec=None;capture=None;capture_stop=None;demo_obs=[];demo_actions=[]
     report=dict(practice_only=True,full_victory_verified=False,rows=rows,
                 seconds=args.seconds,loss_hp_fraction=args.loss_hp_fraction,reward_mode=args.reward_mode,
                 deterministic=not args.stochastic,policy_seed=args.seed if args.stochastic else None)
@@ -59,11 +62,30 @@ def main():
         if not args.no_scripted:controllers += [('scripted_guard',None),('scripted_reactive',None)]
         for label,model in controllers:
             env.action_vocab=tuple(getattr(model,'sekiro_action_vocab',ACTION_VOCAB)) if model else GENICHIRO_ACTION_VOCAB
+            env.guard_support=bool(getattr(model,'sekiro_guard_support',False))
+            env.guard_mode=getattr(model,'sekiro_guard_mode','idle')
+            env.diagnostics_path=args.output/f'controller_{len(rows)+1}_trace.jsonl' if args.trace else None
+            env.pad.trace_enabled=args.trace
             for episode in range(args.episodes):
                 if model and args.stochastic:model.set_random_seed(args.seed+episode)
                 if time.time()>args.deadline_epoch or env.stop_file.exists():
                     raise RuntimeError('Benchmark time limit / stop reached')
                 obs,_=env.reset()
+                if args.full_clips:
+                    env.guardian.protected=True;env._pause(True)
+                    clip_dir=args.output/f'episode_{len(rows)+1}';clip_dir.mkdir(exist_ok=True)
+                    capture_stop=clip_dir/'STOP';ready=clip_dir/'READY'
+                    capture_log=(clip_dir/'capture.log').open('w')
+                    capture=subprocess.Popen([sys.executable,'-u',str(ROOT/'scripts/capture_video.py'),
+                        str(clip_dir/'fight.mp4'),str(capture_stop),'30',str(ready)],cwd=ROOT,
+                        stdout=capture_log,stderr=subprocess.STDOUT,creationflags=subprocess.CREATE_NO_WINDOW)
+                    capture_log.close();until=time.monotonic()+20
+                    while not ready.exists() and time.monotonic()<until and capture.poll() is None:time.sleep(.1)
+                    if not ready.exists():raise RuntimeError('Diagnostic recording failed before combat release')
+                    env._pause(False)
+                    env.guardian.protected=False
+                    env.prev=env._read();obs=env._obs(env.prev)
+                    env.ep_start=time.time();env.t_next=time.perf_counter()+env.dt
                 if rec:rec._ensure_alive()
                 min_hp=min_post=1.
                 while True:
@@ -80,6 +102,11 @@ def main():
                         min_hp=min(min_hp,boss.hp/boss.hp_max)
                         min_post=min(min_post,boss.posture/boss.posture_max)
                     if term or trunc:break
+                if capture:
+                    capture_stop.touch()
+                    try:capture.wait(timeout=15)
+                    except subprocess.TimeoutExpired:capture.terminate();capture.wait(timeout=5)
+                    capture=None
                 row=dict(info,controller=label,benchmark_episode=episode+1,
                          deterministic=not args.stochastic,policy_seed=args.seed+episode if args.stochastic else None,
                          peak_hp_damage=1-min_hp,peak_posture_pressure=1-min_post)
@@ -95,13 +122,17 @@ def main():
                        f"mean peak posture pressure {statistics.mean(r['peak_posture_pressure'] for r in last):.1%}. "+
                        'Scripted controls are diagnostic baselines, not learned-policy wins.',
                        files=[x for x in (clip,gif) if x])
-                print('[benchmark] Discord media delivered',flush=True)
+                print(f'[benchmark] Discord update delivered ({len([x for x in (clip,gif) if x])} attachments)',flush=True)
             except Exception as exc:print(f'[benchmark] Discord failed: {type(exc).__name__}',flush=True)
         report['completed']=True
     except Exception as exc:
         report['error']=f'{type(exc).__name__}: {exc}'
         raise
     finally:
+        if capture:
+            capture_stop.touch()
+            try:capture.wait(timeout=15)
+            except subprocess.TimeoutExpired:capture.terminate();capture.wait(timeout=5)
         if env:env.close()
         if rec:rec.close()
         restore_checkpoint()
