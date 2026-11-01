@@ -165,13 +165,23 @@ class Tracker:
 
 
 class Hooks(BaseCallback):
-    def __init__(self, env: SoldierEnv, tracker: Tracker, run_dir: Path, deadline: float):
+    def __init__(self, env: SoldierEnv, tracker: Tracker, run_dir: Path, deadline: float, imitation_data=None):
         super().__init__()
         self.env, self.tracker, self.dir, self.deadline = env, tracker, run_dir, deadline
         self.last_ckpt = 0
         self.started = False
         self.pending_milestone = None
         self.pending_control_recovery = False
+        self.imitation_data = None
+        if imitation_data is not None:
+            with np.load(imitation_data,allow_pickle=False) as data:
+                train=~data['validation'].astype(bool)
+                observations,actions=data['obs'][train],data['actions'][train]
+            if (observations.ndim!=2 or observations.shape[1]!=48 or len(observations)!=len(actions)
+                    or len(actions)<50 or not np.isfinite(observations).all()
+                    or not np.isin(actions,np.arange(10)).all()):
+                raise ValueError('Invalid imitation rehearsal data')
+            self.imitation_data=(observations,actions)
         self.milestone_path = self.dir / 'milestone_policy.json'
         try:
             self.most_lives = int(json.loads(self.milestone_path.read_text())['lives_taken'])
@@ -229,6 +239,16 @@ class Hooks(BaseCallback):
 
     def _on_rollout_start(self) -> None:
         if self.started and self.num_timesteps:
+            if self.imitation_data is not None:
+                from sekirogym.imitation import rehearse
+                # PPO has consumed the previous rollout. Update only now, with
+                # simulation paused/closed, before collecting the next rollout.
+                rehearsal=rehearse(self.model,*self.imitation_data,learning_rate=1e-5,
+                                   steps=1,seed=self.num_timesteps)
+                rehearsal['timesteps']=self.num_timesteps
+                with (self.dir/'imitation.jsonl').open('a') as output:
+                    output.write(json.dumps(rehearsal)+'\n')
+                print(f'[train] successful-trajectory rehearsal after PPO: {rehearsal}',flush=True)
             self.model.save(self.dir / "latest.zip")
             record = optimization_record(self.model.logger.name_to_value, self.num_timesteps)
             with (self.dir / 'optimization.jsonl').open('a') as output:
@@ -263,6 +283,7 @@ def main() -> None:
     ap.add_argument('--target-kl',type=float,default=None,
                     help='PPO update limit; tutorial default .03, zero disables')
     ap.add_argument('--reward-mode',choices=('legacy','net-posture','engagement'),default='legacy')
+    ap.add_argument('--imitation-data',type=Path,help='Optional successful-trajectory rehearsal between PPO rollouts')
     args = ap.parse_args()
     run_dir = ROOT / "runs" / args.run
     (run_dir / "checkpoints").mkdir(parents=True, exist_ok=True)
@@ -310,7 +331,7 @@ def main() -> None:
     if adapt_action_vocabulary(model,env.action_vocab,ACTION_VOCAB):
         print('[train] Changed move-ID vocabulary: neutralized incompatible input weights; preserved 48-feature network',flush=True)
     (run_dir/'action_vocabulary.json').write_text(json.dumps(model.sekiro_action_vocab))
-    hooks = Hooks(env, tracker, run_dir, time.time() + args.hours * 3600)
+    hooks = Hooks(env, tracker, run_dir, time.time() + args.hours * 3600, imitation_data=args.imitation_data)
     try:
         model.learn(total_timesteps=10_000_000, callback=hooks, reset_num_timesteps=not latest.exists())
         status = "finished"

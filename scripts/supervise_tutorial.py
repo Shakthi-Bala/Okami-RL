@@ -81,6 +81,8 @@ def write_report(folder,state):
                       +'Practice policy gate: '+str(state.get('last_policy_gate','not run'))+'\n\n'
                       +'Deterministic engagement check: '+str(state.get('last_engagement_check','not run'))+'\n\n'
                       +'Plateau tracking: '+str(state.get('performance_history','not enabled'))+'\n\n'
+                      +'Successful-trajectory rehearsal data: '+str(state.get('imitation_data','not enabled'))+'\n\n'
+                      +'Selected real-evaluation candidate: '+str(state.get('evaluated_candidate',state.get('evaluation_candidate','not selected')))+'\n\n'
                       +'Effective learning rate: '+str(state.get('effective_learning_rate','not recorded'))+'\n\n'
                       +'Training stopped reason: '+str(state.get('training_stopped_reason','none'))+'\n\n'
                       +'Parent policy: '+str(state.get('initial_checkpoint','not recorded'))+'\n\n'
@@ -179,10 +181,17 @@ def engagement_check(folder,state,deadline,stop):
     if latest.exists():
         result['candidate_archive']=archive_policy(latest,ROOT/'runs/daily_checkpoints',
             role='tested_candidate',run=folder.name,date=state['session_date'])
+        state['last_tested_candidate']=result['candidate_archive']['path']
     reference=folder/'engaging_policy.zip'
     champion=folder/'practice_champion.zip'
     if result['status']=='engaging':
         shutil.copy2(latest,reference)
+        if result.get('improved'):
+            # Preserve the measured candidate even if a later plateau rolls the
+            # live continuation back to the parent. Final evaluation must not
+            # silently compare the parent with a renamed copy of itself.
+            shutil.copy2(latest,folder/'performance_candidate.zip')
+            state['evaluation_candidate']=str(folder/'performance_candidate.zip')
         if result.get('lives_taken',0)>0:
             shutil.copy2(latest,champion)
             result['practice_champion']=True
@@ -229,6 +238,8 @@ def main():
     ap.add_argument('--performance-gate',action='store_true',
                     help='Compare parent and stop after repeated practice plateaus')
     ap.add_argument('--push-commits',action='store_true',help='Push report commits to origin/main (explicit opt-in)')
+    ap.add_argument('--imitation-data',type=Path,help='Successful-trajectory rehearsal dataset for learner workers')
+    ap.add_argument('--evaluation-reference',type=Path,help='Explicit original policy for final real comparison')
     ap.add_argument('--engagement-check-seconds',type=float,default=30)
     ap.add_argument('--protected-reference',type=Path,
                     help='Explicit preserved rollback reference; a non-winning health check cannot replace it')
@@ -246,6 +257,8 @@ def main():
     if not 5<=args.chunk_minutes<=60:ap.error('chunk-minutes must be between 5 and 60')
     if args.adaptive_engagement and not args.init_checkpoint:ap.error('adaptive-engagement needs an explicit parent')
     if args.performance_gate and not args.adaptive_engagement:ap.error('performance-gate requires adaptive-engagement')
+    for path in (args.imitation_data,args.evaluation_reference):
+        if path is not None and not path.is_file():ap.error(f'Required input does not exist: {path}')
     if not 10<=args.engagement_check_seconds<=90:ap.error('engagement-check-seconds must be 10 to 90')
     if args.protected_reference and not args.protected_reference.is_file():ap.error('protected-reference does not exist')
     training_deadline=deadline-((40 if args.compare_parent else 25)*60 if args.full_eval else 0)
@@ -257,6 +270,8 @@ def main():
                initial_checkpoint=str(args.init_checkpoint) if args.init_checkpoint else None,
                session_date=args.session_date,compare_parent=args.compare_parent)
     state.update(effective_learning_rate=args.learning_rate,effective_entropy=args.ent_coef,
+                 imitation_data=str(args.imitation_data) if args.imitation_data else None,
+                 evaluation_reference=str(args.evaluation_reference) if args.evaluation_reference else None,
                  performance_gate=args.performance_gate,push_commits=args.push_commits,
                  adaptive_engagement=args.adaptive_engagement,
                  engagement_check_seconds=args.engagement_check_seconds,
@@ -349,6 +364,7 @@ def main():
                          '--gamma',str(args.gamma),'--ent-coef',str(state['effective_entropy']),
                          '--learning-rate',str(state['effective_learning_rate'])]
                 command.extend(['--reward-mode',args.reward_mode])
+                if args.imitation_data:command.extend(['--imitation-data',str(args.imitation_data)])
                 if args.init_checkpoint:command.extend(['--init-checkpoint',str(args.init_checkpoint)])
                 child=subprocess.Popen(command,cwd=ROOT,stdout=out,stderr=err,creationflags=subprocess.CREATE_NO_WINDOW)
                 out.close();err.close();pid=child.pid
@@ -384,8 +400,11 @@ def main():
                           '--fight-seconds','180','--output-dir',str(evaluation),
                           '--deadline-epoch',str(deadline-75)]
             if args.compare_parent:
-                eval_command.extend(['--checkpoint',str(args.init_checkpoint),
-                                     '--checkpoint',str(folder/'latest.zip')])
+                candidate=(state.get('evaluation_candidate') or state.get('last_tested_candidate')
+                           or str(folder/'latest.zip'))
+                eval_command.extend(['--checkpoint',str(args.evaluation_reference or args.init_checkpoint),
+                                     '--checkpoint',candidate])
+                state['evaluated_candidate']=candidate
             if args.stochastic_policy:eval_command.extend(['--stochastic','--seed','20261028'])
             with (folder/'eval.log').open('w') as out,(folder/'eval.err.log').open('w') as err:
                 child=subprocess.Popen(eval_command,

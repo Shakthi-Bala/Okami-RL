@@ -53,6 +53,26 @@ class TrainingHealthTests(unittest.TestCase):
             record=json.loads((Path(directory)/'optimization.jsonl').read_text())
             self.assertEqual(record['timesteps'],8)
 
+    def test_rehearsal_occurs_between_rollouts_before_checkpoint_and_recovery(self):
+        import numpy as np
+        from scripts.train_ppo import Hooks
+        from unittest.mock import Mock,patch
+        events=[]
+        with tempfile.TemporaryDirectory() as directory:
+            folder=Path(directory)
+            dataset=folder/'demo.npz'
+            np.savez(dataset,obs=np.zeros((100,48),dtype=np.float32),
+                     actions=np.ones(100,dtype=np.int64),validation=np.zeros(100,dtype=bool))
+            hooks=Hooks(SimpleNamespace(),SimpleNamespace(),folder,time.time()+60,imitation_data=dataset)
+            hooks.started=True;hooks.num_timesteps=256;hooks.pending_control_recovery=True
+            vector=SimpleNamespace(num_envs=1,reset=lambda:events.append('reset'))
+            hooks.model=SimpleNamespace(save=lambda path:events.append('save'),
+                                        logger=SimpleNamespace(name_to_value={}),get_env=lambda:vector)
+            with patch('sekirogym.imitation.rehearse',side_effect=lambda *a,**k:events.append('rehearse') or dict(steps=1)):
+                hooks._on_rollout_start()
+            self.assertEqual(events,['rehearse','save','reset'])
+            self.assertEqual(json.loads((folder/'imitation.jsonl').read_text())['timesteps'],256)
+
     def test_optimization_ignores_missing_and_nonfinite_metrics(self):
         record = optimization_record({'train/approx_kl': .02, 'train/value_loss': float('nan'),
                                       'train/explained_variance': float('-inf'), 'other': 1}, 512)

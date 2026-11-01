@@ -401,9 +401,9 @@ class SoldierEnv(gym.Env):
             self.prev = cur
         return self._obs(cur), float(reward), term, trunc, info
 
-    def _obs(self, cur) -> np.ndarray:
+    def _obs(self, cur, *, now=None) -> np.ndarray:
         me, tg, locked, others = cur
-        now = time.perf_counter()
+        now = time.perf_counter() if now is None else now
         v = []
         if me and tg:
             v += [me.hp / me.hp_max, me.posture / me.posture_max, tg.hp / tg.hp_max, tg.posture / tg.posture_max]
