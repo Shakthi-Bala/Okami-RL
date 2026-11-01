@@ -50,6 +50,11 @@ def metrics(folder):
         except (OSError,zipfile.BadZipFile,KeyError,ValueError):pass
     return dict(episodes=len(rows),practice_wins=sum(r[2]=='win' for r in rows),
                 first_life_episodes=sum(r[8] in ('1','2') for r in rows),checkpoint_steps=steps)
+
+
+def evaluation_candidate(folder,state,evaluate_latest=False):
+    if evaluate_latest:return str(folder/'latest.zip')
+    return state.get('evaluation_candidate') or state.get('last_tested_candidate') or str(folder/'latest.zip')
 def write_report(folder,state):
     archives={}
     sources={'parent':state.get('initial_checkpoint'),
@@ -245,6 +250,7 @@ def main():
     ap.add_argument('--guard-mode',choices=('idle','threat'),default='idle')
     ap.add_argument('--eval-reserve-minutes',type=float,
                     help='Explicit final-evaluation reserve, at least 25 minutes')
+    ap.add_argument('--evaluate-latest',action='store_true',help='Explicit experiment: evaluate final continuation, retaining prior candidates separately')
     ap.add_argument('--evaluation-reference',type=Path,help='Explicit original policy for final real comparison')
     ap.add_argument('--engagement-check-seconds',type=float,default=30)
     ap.add_argument('--protected-reference',type=Path,
@@ -415,8 +421,7 @@ def main():
                           '--fight-seconds','180','--output-dir',str(evaluation),
                           '--deadline-epoch',str(deadline-75)]
             if args.compare_parent:
-                candidate=(state.get('evaluation_candidate') or state.get('last_tested_candidate')
-                           or str(folder/'latest.zip'))
+                candidate=evaluation_candidate(folder,state,args.evaluate_latest)
                 eval_command.extend(['--checkpoint',str(args.evaluation_reference or args.init_checkpoint),
                                      '--checkpoint',candidate])
                 state['evaluated_candidate']=candidate

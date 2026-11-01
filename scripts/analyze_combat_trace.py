@@ -21,10 +21,10 @@ def analyze(folder):
             row_by_tick={r['tick']:r for r in samples}
             for block in blocks:
                 events.append(dict(block,wall_time=row_by_tick[block['tick']]['wall_time'],episode=episode,trace=path.name))
+            health=[samples[0]['before']['player']['hp']]+[r['player']['hp'] for r in samples if r['player']]
             summaries.append(dict(trace=path.name,episode=episode,ticks=len(samples),
                 guard_overrides=sum(r['guard_override'] for r in samples),verified_guard_blocks=len(blocks),
-                hp_lost=sum(max(0,r['before']['player']['hp']-r['player']['hp']) for r in samples
-                            if r['before']['player'] and r['player'])))
+                hp_lost=sum(max(0,a-b) for a,b in zip(health,health[1:]))))
     review=[]
     for event in events[:6]:
         for clip in sorted(folder.glob('episode_*/fight.mp4')):

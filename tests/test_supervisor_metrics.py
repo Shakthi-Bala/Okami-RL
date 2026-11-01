@@ -7,6 +7,12 @@ from scripts import supervise_tutorial as supervisor
 
 
 class MetricsTests(unittest.TestCase):
+    def test_explicit_final_candidate_selection_can_test_actual_continuation(self):
+        folder=Path('runs/test')
+        state=dict(evaluation_candidate='preserved_seed.zip',last_tested_candidate='tested.zip')
+        self.assertEqual(supervisor.evaluation_candidate(folder,state),'preserved_seed.zip')
+        self.assertEqual(supervisor.evaluation_candidate(folder,state,True),str(folder/'latest.zip'))
+
     def test_missing_header_and_partial_record_do_not_crash_supervision(self):
         with tempfile.TemporaryDirectory() as directory:
             folder=Path(directory)

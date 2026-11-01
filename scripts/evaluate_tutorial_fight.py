@@ -146,7 +146,7 @@ def fight(env, model, folder, seconds, assisted, deterministic=True):
                             if now-lock_lost_since>8:
                                 result='lock_lost_requires_review'
                         else:lock_lost_since=None
-                        if assisted and boss.posture<=0 and now>=assist_until:
+                        if assisted and (boss.posture<=0 or boss.hp<=1) and now>=assist_until:
                             env.pad.release_all()
                             if locked and ((me.x-boss.x)**2+(me.z-boss.z)**2)**.5>1.8:
                                 env.pad.move(0, 1)
