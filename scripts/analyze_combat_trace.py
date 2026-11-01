@@ -15,14 +15,21 @@ def analyze(folder):
     for path in sorted(folder.glob('*_trace.jsonl')):
         rows=[json.loads(line) for line in path.read_text().splitlines()]
         groups={}
-        for row in rows:groups.setdefault(row['episode'],[]).append(row)
-        for episode,samples in groups.items():
+        segment=0;previous=None
+        for row in rows:
+            if previous is None or row['episode']!=previous['episode'] or row['tick']<=previous['tick']:
+                segment+=1
+            groups.setdefault(row.get('episode_id',f'legacy_{segment}'),[]).append(row)
+            previous=row
+        for episode_id,samples in groups.items():
+            episode=samples[0]['episode']
             blocks=verified_guard_blocks(samples)
             row_by_tick={r['tick']:r for r in samples}
             for block in blocks:
-                events.append(dict(block,wall_time=row_by_tick[block['tick']]['wall_time'],episode=episode,trace=path.name))
+                events.append(dict(block,wall_time=row_by_tick[block['tick']]['wall_time'],episode=episode,
+                                   episode_id=episode_id,trace=path.name))
             health=[samples[0]['before']['player']['hp']]+[r['player']['hp'] for r in samples if r['player']]
-            summaries.append(dict(trace=path.name,episode=episode,ticks=len(samples),
+            summaries.append(dict(trace=path.name,episode=episode,episode_id=episode_id,ticks=len(samples),
                 guard_overrides=sum(r['guard_override'] for r in samples),verified_guard_blocks=len(blocks),
                 hp_lost=sum(max(0,a-b) for a,b in zip(health,health[1:]))))
     review=[]

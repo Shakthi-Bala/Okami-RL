@@ -513,6 +513,7 @@ class TutorialGenichiroEnv(SoldierEnv):
         self.guardian.rearm_since=None
         self.guardian.protected=False
         self.episode+=1; self.verified_resets+=1
+        self.episode_id=time.monotonic_ns()
         self.life,self.steps,self.last_action=1,0,0
         self.t_track,self.o_track=_Track(),_Track()
         self.ep_return,self.ep_start=0.,time.time()
@@ -575,6 +576,7 @@ class TutorialGenichiroEnv(SoldierEnv):
                             boss=dataclasses.asdict(state[1]) if state[1] else None,locked=state[2])
             trace=dict(wall_time=time.time(),command_monotonic=command_time,
                        sampled_monotonic=time.perf_counter(),episode=self.episode,tick=self.steps,
+                       episode_id=getattr(self,'episode_id',self.episode),
                        requested_action=requested_action,action=int(action),guard_override=overridden,
                        before=snapshot(before_state),**snapshot(cur),
                        submitted_button_events=self.pad.drain_events())
@@ -631,6 +633,7 @@ class TutorialGenichiroEnv(SoldierEnv):
             observation=self._obs(cur)
             self.guardian.protected=True; self.pad.release_all()
             info.update(result=outcome,episode=self.episode,ep_return=self.ep_return,ep_steps=self.steps,
+                        episode_id=getattr(self,'episode_id',self.episode),
                         ep_seconds=time.time()-self.ep_start,lives_taken=self.guardian.life_events,recoveries=self.recoveries)
             info.update(action_counts=self.action_counts,lock_fraction=self.locked_steps/max(1,self.steps),
                         engaged_fraction=self.engaged_steps/max(1,self.steps),combat_totals=self.combat_totals,

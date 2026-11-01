@@ -95,3 +95,26 @@ class HybridTests(unittest.TestCase):
             (folder/'controller_trace.jsonl').write_text('\n'.join(json.dumps(r) for r in rows))
             result=analyze(folder)
         self.assertEqual(result['episodes'][0]['hp_lost'],64)
+
+    def test_trace_analysis_does_not_merge_reused_episode_numbers_after_reload(self):
+        import json,tempfile
+        from pathlib import Path
+        from scripts.analyze_combat_trace import analyze
+        rows=[]
+        for key,n in ((100,2),(200,3)):
+            for tick in range(n):
+                player=dict(hp=320,posture=120 if tick==0 else 110)
+                rows.append(dict(episode=1,episode_id=key,tick=tick,wall_time=100+tick,
+                    action=3,guard_override=True,boss=dict(action_id=3003),player=player,
+                    before=dict(player=player)))
+        with tempfile.TemporaryDirectory() as directory:
+            folder=Path(directory)
+            (folder/'controller_trace.jsonl').write_text('\n'.join(json.dumps(r) for r in rows))
+            result=analyze(folder)
+            for row in rows:row.pop('episode_id')
+            (folder/'controller_trace.jsonl').write_text('\n'.join(json.dumps(r) for r in rows))
+            legacy=analyze(folder)
+        self.assertEqual(len(result['episodes']),2)
+        self.assertEqual([r['verified_guard_blocks'] for r in result['episodes']],[0,0])
+        self.assertEqual(len(legacy['episodes']),2)
+        self.assertEqual([r['verified_guard_blocks'] for r in legacy['episodes']],[0,0])
