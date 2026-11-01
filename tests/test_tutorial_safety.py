@@ -40,7 +40,7 @@ class SafetyTests(unittest.TestCase):
     def test_death_is_not_falsely_revived(self):
         self.fake.player=dataclasses.replace(self.fake.player,hp=0)
         self.wait();self.assertEqual(self.guard.outcome,'died');self.assertEqual(self.fake.player.hp,0)
-    def test_only_posture_break_counts_win(self):
+    def test_posture_break_counts_simulated_win(self):
         self.fake.boss=dataclasses.replace(self.fake.boss,posture=0)
         self.wait();self.assertEqual(self.guard.outcome,'win');self.assertEqual(self.fake.boss.posture,660)
 

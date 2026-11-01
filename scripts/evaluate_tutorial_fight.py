@@ -151,6 +151,8 @@ def fight(env, model, folder, seconds, assisted, deterministic=True):
                             if locked and ((me.x-boss.x)**2+(me.z-boss.z)**2)**.5>1.8:
                                 env.pad.move(0, 1)
                             env.pad.tap('attack')
+                            env.last_action=1
+                            row['executed_action']=1
                             assist_until = now+2.5
                             deathblow_inputs += 1
                             row['deathblow_input'] = True
@@ -162,6 +164,7 @@ def fight(env, model, folder, seconds, assisted, deterministic=True):
                             env._apply(int(action))
                             env.last_action = int(action)
                             row['action'] = int(action)
+                            row['executed_action']=int(action)
                         elif assisted:
                             env.pad.move(0, 0)
                     states.write(json.dumps(row)+'\n')

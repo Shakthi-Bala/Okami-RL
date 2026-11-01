@@ -79,3 +79,19 @@ class HybridTests(unittest.TestCase):
             (folder/'controller_trace.jsonl').write_text('\n'.join(json.dumps(row) for row in rows))
             result=analyze(folder)
         self.assertEqual([r['verified_guard_blocks'] for r in result['episodes']],[0,1])
+
+    def test_trace_health_aggregation_includes_damage_between_action_intervals(self):
+        import json,tempfile
+        from pathlib import Path
+        from scripts.analyze_combat_trace import analyze
+        rows=[dict(episode=1,tick=1,wall_time=100,action=3,guard_override=True,
+                   boss=dict(action_id=3003),player=dict(hp=320,posture=120),
+                   before=dict(player=dict(hp=320))),
+              dict(episode=1,tick=2,wall_time=100.1,action=3,guard_override=True,
+                   boss=dict(action_id=3003),player=dict(hp=256,posture=120),
+                   before=dict(player=dict(hp=256)))]
+        with tempfile.TemporaryDirectory() as directory:
+            folder=Path(directory)
+            (folder/'controller_trace.jsonl').write_text('\n'.join(json.dumps(r) for r in rows))
+            result=analyze(folder)
+        self.assertEqual(result['episodes'][0]['hp_lost'],64)

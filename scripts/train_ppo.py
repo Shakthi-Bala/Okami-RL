@@ -286,6 +286,7 @@ def main() -> None:
     ap.add_argument('--imitation-data',type=Path,help='Optional successful-trajectory rehearsal between PPO rollouts')
     ap.add_argument('--guard-support',action='store_true',help='Explicit hybrid: idle becomes guard near an attacking boss')
     ap.add_argument('--guard-mode',choices=('idle','threat'),default='idle')
+    ap.add_argument('--optimizer-pause',choices=('menu','process'),default=None)
     args = ap.parse_args()
     run_dir = ROOT / "runs" / args.run
     (run_dir / "checkpoints").mkdir(parents=True, exist_ok=True)
@@ -298,7 +299,8 @@ def main() -> None:
     try:
         tutorial_options=dict(practice_lives=args.practice_lives,loss_hp_fraction=args.loss_hp_fraction,
                               reward_mode=args.reward_mode,guard_support=args.guard_support,guard_mode=args.guard_mode,
-                              diagnostics_path=run_dir/'combat_trace.jsonl' if args.guard_support else None) if tracker.practice else {}
+                              diagnostics_path=run_dir/'combat_trace.jsonl' if args.guard_support else None,
+                              optimizer_pause=args.optimizer_pause or ('process' if args.guard_support else 'menu')) if tracker.practice else {}
         env = env_class(target=args.target, max_seconds=args.max_seconds, on_episode_end=tracker.on_episode_end,**tutorial_options)
         env.episode = len(tracker.rows)
     except Exception:
@@ -340,6 +342,7 @@ def main() -> None:
     model.sekiro_deathblow_assist=args.guard_support
     (run_dir/'controller_contract.json').write_text(json.dumps(dict(guard_support=args.guard_support,
         guard_mode=args.guard_mode,
+        optimizer_pause=args.optimizer_pause or ('process' if args.guard_support else 'menu'),
         deathblow_assist_in_real_evaluation=args.guard_support,
         label='hybrid scripted defense assistance' if args.guard_support else 'learned policy'),indent=2))
     hooks = Hooks(env, tracker, run_dir, time.time() + args.hours * 3600, imitation_data=args.imitation_data)

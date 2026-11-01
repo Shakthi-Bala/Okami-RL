@@ -76,6 +76,7 @@ class TutorialGuard:
     def _loop(self):
         try:
             while not self.stop_event.wait(.005):
+                if getattr(self,'optimizer_paused',False):continue
                 me=self.game.read_player()
                 if not me:
                     if not self.protected: self.outcome='lost_player'; self.protected=True
@@ -120,11 +121,13 @@ class TutorialGuard:
 
 class TutorialGenichiroEnv(SoldierEnv):
     def __init__(self,target='genichiro_tutorial',practice_lives=1,reward_mode='legacy',
-                 guard_support=False,guard_mode='idle',diagnostics_path=None,**kwargs):
+                 guard_support=False,guard_mode='idle',diagnostics_path=None,optimizer_pause='menu',**kwargs):
         if reward_mode not in ('legacy','net-posture','engagement'):raise ValueError('Unknown reward mode')
         self.reward_mode=reward_mode
         self.guard_support=guard_support
         self.guard_mode=guard_mode
+        self.optimizer_pause=optimizer_pause
+        self._process_pause=None
         self.diagnostics_path=Path(diagnostics_path) if diagnostics_path else None
         if not CHECKPOINT.exists() or hashlib.sha256(CHECKPOINT.read_bytes()).hexdigest()!=CHECKPOINT_HASH:
             raise RuntimeError('Verified pre-fight checkpoint required')
@@ -447,6 +450,7 @@ class TutorialGenichiroEnv(SoldierEnv):
         return True
 
     def _reset_once(self,*,seed=None,options=None):
+        self._resume_optimizer()
         if self.need_restart or not self.combat_ready:
             self._new_session()
         self.guardian.protected=True
@@ -525,6 +529,7 @@ class TutorialGenichiroEnv(SoldierEnv):
         return self._obs(cur),dict(target=BOSS_HANDLE,practice_only=True,input_proof=input_proof)
 
     def step(self,action):
+        self._resume_optimizer()
         requested_action=int(action)
         if not self.guardian.thread.is_alive(): raise RuntimeError('Tutorial monitor stopped')
         if self.menu_paused:
@@ -650,6 +655,7 @@ class TutorialGenichiroEnv(SoldierEnv):
 
     def quiesce_for_recovery(self):
         """Stop simulation after failed pause, preserving the collected rollout."""
+        self._resume_optimizer()
         self.pad.release_all()
         if self.guardian:self.guardian.close();self.guardian=None
         if self.menu_monitor:self.menu_monitor.close();self.menu_monitor=None
@@ -660,10 +666,33 @@ class TutorialGenichiroEnv(SoldierEnv):
     def pause(self):
         # PPO optimization pauses simulation mid-episode. Keep its accumulated
         # damage; preparation protection is enabled explicitly by reset().
-        self._pause(True)
+        if getattr(self,'optimizer_pause','menu')=='process' and not self.menu_paused:
+            if getattr(self,'_process_pause',None):return
+            from sekirogym.game.process_pause import ProcessPause
+            if not self.guardian:raise RuntimeError('Optimizer pause requires an active guardian')
+            try:pause=ProcessPause(self.game.mem.pid)
+            except OSError as exc:raise RuntimeError('Optimizer process pause unavailable') from exc
+            self.guardian.optimizer_paused=True
+            try:pause.suspend()
+            except Exception:
+                self.guardian.optimizer_paused=False;pause.close();raise
+            self._process_pause=pause;self._process_pause_started=time.perf_counter()
+            print('[tutorial] process suspended for optimizer; combat stats preserved',flush=True)
+        else:self._pause(True)
+
+    def _resume_optimizer(self):
+        pause=getattr(self,'_process_pause',None)
+        if pause is None:return
+        pause.close()
+        duration=max(0.,time.perf_counter()-self._process_pause_started)
+        for track in (self.t_track,self.o_track):track.since+=duration
+        self.ep_start+=duration;self.t_next=time.perf_counter()+self.dt
+        self._process_pause=None
+        if self.guardian:self.guardian.optimizer_paused=False
+        print(f'[tutorial] process resumed after optimizer ({duration:.3f}s)',flush=True)
 
     def close(self):
-        try:self.pause()
+        try:self._resume_optimizer();self._pause(True)
         except RuntimeError:self.pad.release_all()
         finally:
             if self.guardian:self.guardian.close()

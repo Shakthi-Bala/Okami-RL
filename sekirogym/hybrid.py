@@ -3,7 +3,7 @@ import math
 
 
 def guard_idle_action(requested, state, mode='idle'):
-    """Replace idle with guard near an attacking boss; preserve active choices."""
+    """Apply the selected fallback; preserve attack, dodge, jump and retreat."""
     me,boss,locked,*_=state
     supported=(0,2,5) if mode=='threat' else (0,)
     if (int(requested) in supported and me and boss and not me.dead and not boss.dead
