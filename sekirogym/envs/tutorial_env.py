@@ -26,6 +26,9 @@ CALIBRATION=ROOT/'runs/genichiro_setup/arena.json'
 CHECKPOINT=ROOT/'saves/20261019_125351Z_genichiro_tutorial_pre_fight/S0000.sl2'
 CHECKPOINT_HASH='d6f2a39fa81972d1350551fbc7b23a8017d438b513fd5301171616086a6b3cce'
 GAME_EXE=Path('C:/Program Files (x86)/Steam/steamapps/common/Sekiro/sekiro.exe')
+# The same known ground point used to enter the restored encounter. It keeps
+# actors farther apart than the six-unit movement probe during terminal menus.
+PREPARATION_ENTRANCE=(-372.168,-46.284,184.530)
 
 def restore_checkpoint():
     data=CHECKPOINT.read_bytes()
@@ -430,17 +433,14 @@ class TutorialGenichiroEnv(SoldierEnv):
             raise RuntimeError('Terminal pause preparation requires protection')
         me,boss,*_=self._read()
         if not me or me.dead or me.x>0 or not boss:return False
-        dx,dz=self.start[0]-self.home[0],self.start[2]-self.home[2]
-        distance=(dx*dx+dz*dz)**.5
-        if distance<.01:return False
-        # This is the same six-unit preparation point used by the verified
-        # movement probe. Terminal reward and observation were already captured.
+        # Terminal reward and observation were already captured. The six-unit
+        # probe position still let dash/combo attacks reach Wolf while Start was
+        # rejected. Reuse the known encounter entrance, not an untested point.
         if not all((self.game.set_position(self.target_ins,*self.home),
-                    self.game.set_player_position(self.home[0]+6*dx/distance,
-                                                  self.home[1]+.15,self.home[2]+6*dz/distance))):
+                    self.game.set_player_position(*PREPARATION_ENTRANCE))):
             raise RuntimeError('Terminal pause preparation position write failed')
-        self.pad.press('guard');time.sleep(.6);self.pad.release_all()
-        print('[tutorial] separated actors after completed episode for pause',flush=True)
+        self.pad.press('guard');time.sleep(1.2);self.pad.release_all()
+        print('[tutorial] separated actors at known entrance after completed episode for pause',flush=True)
         return True
 
     def _reset_once(self,*,seed=None,options=None):

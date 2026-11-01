@@ -103,7 +103,7 @@ class PauseClockTests(unittest.TestCase):
         with patch('sekirogym.envs.tutorial_env.time.sleep'):
             self.assertTrue(env._prepare_terminal_pause())
         env.game.set_position.assert_called_once_with(2,*env.home)
-        env.game.set_player_position.assert_called_once_with(-388.,env.home[1]+.15,188.)
+        env.game.set_player_position.assert_called_once_with(-372.168,-46.284,184.530)
         self.assertIs(env.prev,terminal)
 
     def test_post_probe_lock_recovers_without_reloading_the_game(self):
