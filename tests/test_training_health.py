@@ -68,8 +68,9 @@ class TrainingHealthTests(unittest.TestCase):
             vector=SimpleNamespace(num_envs=1,reset=lambda:events.append('reset'))
             hooks.model=SimpleNamespace(save=lambda path:events.append('save'),
                                         logger=SimpleNamespace(name_to_value={}),get_env=lambda:vector)
-            with patch('sekirogym.imitation.rehearse',side_effect=lambda *a,**k:events.append('rehearse') or dict(steps=1)):
+            with patch('sekirogym.imitation.rehearse',side_effect=lambda *a,**k:events.append('rehearse') or dict(steps=k['steps'])) as rehearsal:
                 hooks._on_rollout_start()
+            self.assertEqual(rehearsal.call_args.kwargs['steps'],4)
             self.assertEqual(events,['rehearse','save','reset'])
             self.assertEqual(json.loads((folder/'imitation.jsonl').read_text())['timesteps'],256)
 

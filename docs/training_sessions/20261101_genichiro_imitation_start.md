@@ -12,7 +12,7 @@ Only the first 52.3 seconds, before the recorded second-life transition, are use
 
 A separate imitation candidate uses supervised actor updates, leaving critic weights unchanged. It selects the lowest held-out action negative log likelihood subject to mean KL from the original policy at most 0.05. For the first candidate, held-out NLL falls from 0.522 to 0.435, while held-out greedy agreement falls from 100% to 92%. Both measures are reported: better likelihood alone does not demonstrate a better fighter. Candidate SHA-256: `a0ec7d212bf57931cefd9a08801ca6f82dea5b9897f285937700eafa975858f9`.
 
-A bounded frozen parent/candidate practice pilot runs before selecting the continuation. The initial candidate is not automatically promoted based on offline loss. During optional subsequent PPO continuation, one small actor rehearsal update (learning rate 0.00001, up to 128 training examples) occurs only between completed PPO rollouts, with simulation paused or closed. PPO optimizer learning rates are restored after rehearsal; critic weights, observations, action meanings and timestep counters are unchanged by the auxiliary update. Rehearsal counts are logged separately in `imitation.jsonl`.
+A bounded frozen parent/candidate practice pilot runs before selecting the continuation. The initial candidate is not automatically promoted based on offline loss. During optional subsequent PPO continuation, four small actor rehearsal updates (learning rate 0.00001, up to 128 training examples each) occur only between completed PPO rollouts, with simulation paused or closed. PPO optimizer learning rates are restored after rehearsal; critic weights, observations, action meanings and timestep counters are unchanged by the auxiliary update. Rehearsal counts are logged separately in `imitation.jsonl`.
 
 ## Evaluation and safety
 
@@ -21,3 +21,20 @@ The supervisor now preserves a materially improved practice candidate for final 
 The immutable pre-fight save, normal max HP and read-only real evaluation remain mandatory. Practice refills and simulated life breaks remain clearly distinguished from real deathblows. Per-reset menu, movement and lock-on checks still apply; repeated setup/check failures and repeated plateaus stop further training. Discord media is optional; verify actual delivery and audio. Report commits and pushes remain enabled under the user's session instructions. Local secrets, saves, weights and INFO.md remain ignored.
 
 Offline validation: 78 tests passed, including pre-action observation reconstruction, phase-two exclusion, actor learning without critic changes, restoration of PPO learning rate, and rehearsal ordering before the next rollout and any recovery reset. Actual pilot results and the selected run configuration will be appended once known.
+
+## Pilot result and selected continuation
+
+The completed pilot restored the checkpoint and obtained two frozen practice attempts per policy, with the original policy first, candidate second. This order and the small sample limit causal interpretation. Conditions were 60 seconds maximum, 35% remaining-player-HP loss cutoff and engagement reward.
+
+| Policy | Boss HP damage in two trials | Peak posture pressure | Lives |
+| --- | --- | --- | --- |
+| Original | 20.0%, 0% | 46.4%, 0% | 0/2 |
+| Imitation candidate | 50.1%, 20.0% | 96.8%, 25.8% | 0/2 |
+
+The candidate's average HP damage was 35.0% versus 10.0%; neither policy took a life. This supports a bounded continuation of the imitation hypothesis, not a verified real improvement. Pilot JSON SHA-256: `0f6b093b91e46a9fdebe6985b4101383bf24d8c0c9365ca3f6a8f406cb8e4fbe`. Actual source/candidate comparison also confirmed all six critic tensors remained identical, while actor weights changed; PPO update counters stayed at 3960, and the selected bootstrap involved 68 separate auxiliary optimizer steps.
+
+Run `ppo_genichiro_imitation_v14` launched at approximately 06:42 AM Eastern (supervisor PID 23788; verify current inventory). It starts from an exact hash-checked copy of the imitation candidate, retaining its optimizer state. The original source and candidate are separately preserved. Dataset SHA-256: `3f47ff8b64a6b7f2a959276f8cbfe5a58cf7a93c3e301aa647cc5a872266a03f`.
+
+Continuation settings: PPO learning rate 0.000025, entropy 0.005, gamma 0.995, 256-step rollouts, target KL 0.03, four rehearsal updates between rollouts at 0.00001, engagement reward, one simulated practice life, 90-second maximum and 5% remaining-HP loss cutoff. This lower cutoff admits the 10%-HP region of the earlier real deathblow. Lowering the cutoff alone failed on October 25; no claim is made that it solves learning by itself. Pilot and continuation use different cutoffs, so their raw episode returns are not directly comparable. Frozen continuation checks compare against the imitation seed under matching current practice settings; final recorded real evaluation explicitly compares the preserved selected candidate with the original October 24 policy.
+
+Twenty-five-minute workers, bounded plateau adaptation and save recovery remain active. Training ends no later than 10:20 AM Eastern, final cleanup no later than 11:00 AM. The separately preserved imitation seed remains available for final evaluation if further PPO regresses. Code and startup description were pushed in `604c842`; actual new PPO/rehearsal progress is pending verification at launch.

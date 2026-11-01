@@ -244,7 +244,7 @@ class Hooks(BaseCallback):
                 # PPO has consumed the previous rollout. Update only now, with
                 # simulation paused/closed, before collecting the next rollout.
                 rehearsal=rehearse(self.model,*self.imitation_data,learning_rate=1e-5,
-                                   steps=1,seed=self.num_timesteps)
+                                   steps=4,seed=self.num_timesteps)
                 rehearsal['timesteps']=self.num_timesteps
                 with (self.dir/'imitation.jsonl').open('a') as output:
                     output.write(json.dumps(rehearsal)+'\n')

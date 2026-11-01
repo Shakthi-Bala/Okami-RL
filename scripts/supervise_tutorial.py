@@ -277,6 +277,10 @@ def main():
                  engagement_check_seconds=args.engagement_check_seconds,
                  stochastic_policy=args.stochastic_policy,
                  protected_reference=str(args.protected_reference) if args.protected_reference else None)
+    if args.evaluation_reference:
+        # An explicit comparison reference may precede an independently tested
+        # imitation seed. Keep that seed available if further PPO regresses.
+        state['evaluation_candidate']=str(args.init_checkpoint)
     state['reward_mode']=args.reward_mode
     state_file=folder/'supervisor.json'
     stop=folder/'STOP';pid=args.adopt_pid;failures=0
