@@ -61,6 +61,8 @@ def main():
         controllers=[(str(p),PPO.load(p,device='cpu')) for p in args.checkpoint]
         if not args.no_scripted:controllers += [('scripted_guard',None),('scripted_reactive',None)]
         for label,model in controllers:
+            from sekirogym.observation_history import configure_history
+            configure_history(env,int(getattr(model,'sekiro_history_length',1)))
             env.action_vocab=tuple(getattr(model,'sekiro_action_vocab',ACTION_VOCAB)) if model else GENICHIRO_ACTION_VOCAB
             env.guard_support=bool(getattr(model,'sekiro_guard_support',False))
             env.guard_mode=getattr(model,'sekiro_guard_mode','idle')
@@ -84,6 +86,7 @@ def main():
                     if not ready.exists():raise RuntimeError('Diagnostic recording failed before combat release')
                     env._pause(False)
                     env.guardian.protected=False
+                    env.observation_history.clear()
                     env.prev=env._read();obs=env._obs(env.prev)
                     env.ep_start=time.time();env.t_next=time.perf_counter()+env.dt
                 if rec:rec._ensure_alive()

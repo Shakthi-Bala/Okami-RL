@@ -1,0 +1,29 @@
+# Genichiro observation-history experiment
+
+Authorized November 3, 2026 until **2 PM Eastern** (19:00 UTC). The host and Eastern clocks agreed at approximately 5:45 AM. No prior trainer/game controllers were present at the initial inventory. The final 40 minutes are reserved for recorded real fights and verified checkpoint restoration; the supervisor also has an elapsed-time stop so a backward clock change cannot extend the authorized duration.
+
+The previous guard-assisted run did not improve fighting: its final two attempts matched original-policy boss damage, and both lost without taking a life. Today's architectural experiment gives the policy six causal observations, spanning approximately half a second at 10 Hz, including previous HP/posture, boss actions and executed player actions. This is a feedforward policy with a short history, not a recurrent policy or a trained visual perception system. It tests whether recent sequences help; it does not establish that missing history caused the previous failures.
+
+## Source and exact neutral expansion
+
+The source is the preserved October 24 policy, `runs/ppo_genichiro_verified_v7/latest.zip`, SHA-256 `361fc1dabb470efa44f65a2b4937a20baf43a23b2dfeb4ad158465c6c6eaec29`. Historically it took one visually verified first life in three real attempts, with zero full wins. It is an appropriate preserved reference, not a consistent winner. Later failed continuations remain separate.
+
+`scripts/bootstrap_history.py` expands actor and critic first-layer inputs from 48 to 288 features. The newest 48 columns retain their original weights; older-frame columns start at zero. All other learned tensors and existing Adam moments are copied; older-frame Adam columns start at zero. Source counters are 54,899 steps and update counter 3960. New-run collected steps reset independently while source weights/optimizer continue.
+
+Seed `runs/genichiro_temporal_20261103/history_seed.zip`, SHA-256 `a0db9181132ee83f078704d0b1a14d21d1ba37eb16553bcfbd558d457be20c5a`, is recorded in its companion JSON and verified again before launch. On 256 random contexts, initial actor logits and critic values matched the source exactly (maximum error zero). Older samples can receive gradients. A reset repeats the first actual sample instead of carrying observations across fights. Training, frozen practice checks and real evaluation share the same ordering/reset behavior through checkpoint history metadata.
+
+The initial offline suite passed 91 tests, including save restoration, read-only evaluation, input scheduling, native optimizer pause, causal ordering, source immutability, Adam slot expansion, checkpoint roundtrip, and history-input gradients. Subsequent verification and live results are appended below. Passing tests and a neutral architectural expansion are not combat improvement.
+
+## Control probe and bounded training
+
+A separate recorded diagnostic probe compares the original policy, continuous held guard and the existing reactive scripted baseline, two practice attempts each. It logs pre/post state, submitted controller events and full clips with per-frame wall-clock timestamps under `runs/genichiro_temporal_20261103/control_probe`. Scripted controls are diagnostic baselines. A guard command or sword-contact effect alone is not evidence of an accepted perfect deflection. An exploratory contact sheet from the older real-fight video was explicitly marked unaligned and is not used for input-acceptance/timing claims.
+
+The planned learner uses the history seed without the previous threat-to-guard fallback or scripted deathblow assistance. It retains engagement rewards and the 35% remaining-player-HP practice cutoff to isolate the observation change; practice still simulates life breaks rather than teaching real deathblows. That task mismatch remains a limitation. Native verified-process suspension is used only for optimization; actual menu/movement checks remain required at reset. Per-action diagnostics also run for history policies.
+
+Every 25-minute worker is followed, when sufficient data/time remain, by frozen candidate/seed comparisons. Repeated plateaus cause a preserved-candidate rollback and one bounded learning-rate adjustment, then early stop after a second failure cycle. No promise is made to spend the entire window repeating an unsuccessful run. Final comparison uses a separately preserved actual learned candidate against the unmodified original, with each policy's history length recorded. Both actual deathblows require video verification. Media and important results go to the authorized Discord webhook; microphone recording is not enabled. Code/results are committed and ordinarily pushed, without force pushes. Personal saves, checkpoints, secrets and INFO.md remain ignored.
+
+## Completed diagnostic probe
+
+The six practice trials completed and restored the checkpoint. All started at 320 player HP; all were losses, with no life breaks. Original-policy boss HP damage was 5%/0%, continuous guard 0%/0%, and reactive control 5%/0%. Continuous guard produced four damage-free posture-cost contact candidates in each trial. Synchronized contact sheets show Wolf's raised guard and sword-contact effects at these events. This supports delivery of some guard inputs; it does not prove perfect deflections or that all later damage was preventable with guard. Both guarded trials still lost, so the previous fallback is not retained for the history experiment.
+
+The additional test performs an actual PPO update after architecture expansion, confirming older-frame weights can change with preserved optimizer slots. Final candidate selection also has a regression test: when the initial seed remains only a placeholder after rollback, evaluation uses the separately archived last tested candidate. A promoted candidate remains preferred. The actual selected path/hash must still be checked in the final report.

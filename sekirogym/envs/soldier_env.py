@@ -427,7 +427,9 @@ class SoldierEnv(gym.Env):
         last = [0.0] * len(ACTIONS)
         last[self.last_action] = 1.0
         v += last + [float(locked)]
-        return np.asarray(v, dtype=np.float32)
+        observation = np.asarray(v, dtype=np.float32)
+        history = getattr(self, 'observation_history', None)
+        return history.append(observation) if history else observation
 
     def pause(self) -> None:
         """Hold guard while the learner is busy (game keeps running)."""

@@ -20,6 +20,13 @@ class MetricsTests(unittest.TestCase):
                                              '102,2,win,5,30,3,0x123,50,2\n103,3,loss')
             self.assertEqual(metrics(folder),dict(episodes=2,practice_wins=1,first_life_episodes=1,checkpoint_steps=0))
 
+    def test_seed_placeholder_cannot_hide_last_tested_candidate_after_rollback(self):
+        folder=Path('runs/test')
+        state=dict(initial_checkpoint='seed.zip',evaluation_candidate='seed.zip',last_tested_candidate='tested.zip')
+        self.assertEqual(supervisor.evaluation_candidate(folder,state),'tested.zip')
+        state['evaluation_candidate']='promoted.zip'
+        self.assertEqual(supervisor.evaluation_candidate(folder,state),'promoted.zip')
+
     def test_header_only_is_an_empty_run(self):
         with tempfile.TemporaryDirectory() as directory:
             folder=Path(directory)

@@ -287,7 +287,10 @@ def main() -> None:
     ap.add_argument('--guard-support',action='store_true',help='Explicit hybrid: idle becomes guard near an attacking boss')
     ap.add_argument('--guard-mode',choices=('idle','threat'),default='idle')
     ap.add_argument('--optimizer-pause',choices=('menu','process'),default=None)
+    ap.add_argument('--history-length',type=int,choices=range(1,17),default=1)
     args = ap.parse_args()
+    if args.history_length > 1 and args.imitation_data:
+        ap.error('History policies need sequence demonstrations; single-frame imitation data is incompatible')
     run_dir = ROOT / "runs" / args.run
     (run_dir / "checkpoints").mkdir(parents=True, exist_ok=True)
 
@@ -299,9 +302,11 @@ def main() -> None:
     try:
         tutorial_options=dict(practice_lives=args.practice_lives,loss_hp_fraction=args.loss_hp_fraction,
                               reward_mode=args.reward_mode,guard_support=args.guard_support,guard_mode=args.guard_mode,
-                              diagnostics_path=run_dir/'combat_trace.jsonl' if args.guard_support else None,
+                              diagnostics_path=run_dir/'combat_trace.jsonl' if args.guard_support or args.history_length>1 else None,
                               optimizer_pause=args.optimizer_pause or ('process' if args.guard_support else 'menu')) if tracker.practice else {}
         env = env_class(target=args.target, max_seconds=args.max_seconds, on_episode_end=tracker.on_episode_end,**tutorial_options)
+        from sekirogym.observation_history import configure_history
+        configure_history(env,args.history_length)
         env.episode = len(tracker.rows)
     except Exception:
         recorder.close()
@@ -338,9 +343,11 @@ def main() -> None:
         print('[train] Changed move-ID vocabulary: neutralized incompatible input weights; preserved 48-feature network',flush=True)
     (run_dir/'action_vocabulary.json').write_text(json.dumps(model.sekiro_action_vocab))
     model.sekiro_guard_support=args.guard_support
+    model.sekiro_history_length=args.history_length
     model.sekiro_guard_mode=args.guard_mode
     model.sekiro_deathblow_assist=args.guard_support
     (run_dir/'controller_contract.json').write_text(json.dumps(dict(guard_support=args.guard_support,
+        history_length=args.history_length,
         guard_mode=args.guard_mode,
         optimizer_pause=args.optimizer_pause or ('process' if args.guard_support else 'menu'),
         deathblow_assist_in_real_evaluation=args.guard_support,

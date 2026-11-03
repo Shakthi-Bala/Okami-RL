@@ -105,6 +105,7 @@ def fight(env, model, folder, seconds, assisted, deterministic=True):
             if env.game.target_handle()!=env.target_handle:
                 raise RuntimeError('Evaluation setup lost boss lock-on; attempt not released to policy')
             started = time.monotonic()
+            if getattr(env,'observation_history',None):env.observation_history.clear()
             missing_since = None
             assist_until = 0.
             next_tick = started
@@ -214,6 +215,7 @@ def main():
     models=[PPO.load(path,device='cpu') for path in model_paths]
     for metadata,model in zip(policies,models):
         metadata.update(guard_assistance=bool(getattr(model,'sekiro_guard_support',False)),
+                        history_length=int(getattr(model,'sekiro_history_length',1)),
                         guard_mode=getattr(model,'sekiro_guard_mode','idle'),
                         deathblow_assist=args.deathblow_assist or bool(getattr(model,'sekiro_deathblow_assist',False)))
     folder = args.output_dir or ROOT/'recordings'/('genichiro_eval_'+dt.datetime.now(dt.timezone.utc).strftime('%Y%m%d_%H%M%S'))
@@ -238,6 +240,8 @@ def main():
             sampling_seed=args.seed+(number-1)//len(models)
             if args.stochastic:model.set_random_seed(sampling_seed)
             env.action_vocab=tuple(getattr(model,'sekiro_action_vocab',ACTION_VOCAB))
+            from sekirogym.observation_history import configure_history
+            configure_history(env,int(getattr(model,'sekiro_history_length',1)))
             report['checkpoint_restored'] = False
             try:
                 row = fight(env, model, folder/f'attempt_{number:02}', args.fight_seconds, args.deathblow_assist,

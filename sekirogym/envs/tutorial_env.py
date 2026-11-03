@@ -527,6 +527,7 @@ class TutorialGenichiroEnv(SoldierEnv):
         self.reward_audit=dict(posture_credit=0.,hp_credit=0.,hp_loss_cost=0.,
                                recovery_cost=0.,other_cost=0.,boundary_adjustment=0.)
         self.attack_steps=self.known_attack_steps=0
+        if getattr(self,'observation_history',None):self.observation_history.clear()
         return self._obs(cur),dict(target=BOSS_HANDLE,practice_only=True,input_proof=input_proof)
 
     def step(self,action):

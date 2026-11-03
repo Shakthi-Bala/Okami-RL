@@ -54,7 +54,12 @@ def metrics(folder):
 
 def evaluation_candidate(folder,state,evaluate_latest=False):
     if evaluate_latest:return str(folder/'latest.zip')
-    return state.get('evaluation_candidate') or state.get('last_tested_candidate') or str(folder/'latest.zip')
+    selected=state.get('evaluation_candidate')
+    # Once a learned candidate has been tested, a placeholder seed must not
+    # silently become the final opponent following a plateau rollback.
+    if selected==state.get('initial_checkpoint') and state.get('last_tested_candidate'):
+        return state['last_tested_candidate']
+    return selected or state.get('last_tested_candidate') or str(folder/'latest.zip')
 def write_report(folder,state):
     archives={}
     sources={'parent':state.get('initial_checkpoint'),
@@ -83,6 +88,7 @@ def write_report(folder,state):
                       +'Latest saved PPO timesteps: '+str(m['checkpoint_steps'])+'\n\n'
                       +'Run: runs/'+folder.name+'\n\n'
                       +'Reward mode: '+str(state.get('reward_mode','legacy'))+'\n\n'
+                      +'Observation history length: '+str(state.get('history_length',1))+' frames\n\n'
                       +'Scripted guard assistance: '+str(state.get('guard_support',False))
                       +' (mode '+str(state.get('guard_mode','none'))+'). This is an explicitly assisted hybrid when enabled.\n\n'
                       +'Practice policy gate: '+str(state.get('last_policy_gate','not run'))+'\n\n'
@@ -248,6 +254,8 @@ def main():
     ap.add_argument('--imitation-data',type=Path,help='Successful-trajectory rehearsal dataset for learner workers')
     ap.add_argument('--guard-support',action='store_true',help='Hybrid idle-to-guard assistance, logged in policy metadata')
     ap.add_argument('--guard-mode',choices=('idle','threat'),default='idle')
+    ap.add_argument('--history-length',type=int,choices=range(1,17),default=1)
+    ap.add_argument('--optimizer-pause',choices=('menu','process'),default=None)
     ap.add_argument('--eval-reserve-minutes',type=float,
                     help='Explicit final-evaluation reserve, at least 25 minutes')
     ap.add_argument('--evaluate-latest',action='store_true',help='Explicit experiment: evaluate final continuation, retaining prior candidates separately')
@@ -298,6 +306,8 @@ def main():
         # imitation seed. Keep that seed available if further PPO regresses.
         state['evaluation_candidate']=str(args.init_checkpoint)
     state['reward_mode']=args.reward_mode
+    state['history_length']=args.history_length
+    state['optimizer_pause']=args.optimizer_pause
     state_file=folder/'supervisor.json'
     stop=folder/'STOP';pid=args.adopt_pid;failures=0
     # Wall time can change while the PC is running. Never extend the user's
@@ -384,6 +394,8 @@ def main():
                          '--gamma',str(args.gamma),'--ent-coef',str(state['effective_entropy']),
                          '--learning-rate',str(state['effective_learning_rate'])]
                 command.extend(['--reward-mode',args.reward_mode])
+                command.extend(['--history-length',str(args.history_length)])
+                if args.optimizer_pause:command.extend(['--optimizer-pause',args.optimizer_pause])
                 if args.guard_support:command.extend(['--guard-support','--guard-mode',args.guard_mode])
                 if args.imitation_data:command.extend(['--imitation-data',str(args.imitation_data)])
                 if args.init_checkpoint:command.extend(['--init-checkpoint',str(args.init_checkpoint)])
