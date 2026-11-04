@@ -449,27 +449,42 @@ class TutorialGenichiroEnv(SoldierEnv):
         print('[tutorial] separated actors at known entrance after completed episode for pause',flush=True)
         return True
 
-    def _reset_once(self,*,seed=None,options=None):
+    def _pause_preparation(self):
+        if not self.guardian or not self.guardian.protected:
+            raise RuntimeError('Preparation pause requires protection')
+        if getattr(self,'optimizer_pause','menu')=='process':
+            if getattr(self,'_process_pause',None):return
+            self._pause(False)
+            self.pause(reason='preparation')
+        else:self._pause(True)
+
+    def _resume_preparation(self):
         self._resume_optimizer()
+        self._pause(False)
+
+    def _reset_once(self,*,seed=None,options=None):
         if self.need_restart or not self.combat_ready:
+            self._resume_optimizer()
             self._new_session()
+        elif getattr(self,'optimizer_pause','menu')!='process':self._resume_optimizer()
         self.guardian.protected=True
-        self._pause(True)
+        self._pause_preparation()
         # A death/stale actor always uses the verified file checkpoint, never a fake revive.
         me=self.game.read_player(); boss=self.game.read_chr_by_handle(BOSS_HANDLE)
         if not me or me.dead or not boss or me.x>0:
             self.need_restart=True
+            self._resume_optimizer()
             self._new_session()
             me=self.game.read_player(); boss=self.game.read_chr_by_handle(BOSS_HANDLE)
         while time.monotonic()<self.guardian.grace_until:
-            self._pause(False); self.pad.press('guard'); time.sleep(.05)
-        self._pause(True)
+            self._resume_preparation(); self.pad.press('guard'); time.sleep(.05)
+        self._pause_preparation()
         self.target_ins=self.game.find_chr(BOSS_HANDLE)
         if not all((self.game.set_hp_posture(self.game.player_ins(),me.hp_max,me.posture_max),
                     self.game.set_hp_posture(self.target_ins,boss.hp_max,boss.posture_max),
                     self.game.set_player_position(*self.start),self.game.set_position(self.target_ins,*self.home))):
             raise RuntimeError('Tutorial reset write failed')
-        self._pause(False); self.pad.press('guard'); time.sleep(.15)
+        self._resume_preparation(); self.pad.press('guard'); time.sleep(.15)
         # A teleport can drop lock-on or leave the camera facing away. Reacquire
         # under preparation protection instead of treating one missed R3 as a crash.
         until=time.monotonic()+12
@@ -644,8 +659,10 @@ class TutorialGenichiroEnv(SoldierEnv):
             if self.on_episode_end: self.on_episode_end(info)
             # Capture policy footage before a potentially long menu wait.
             try:
-                if self.reward_mode=='engagement':self._prepare_terminal_pause()
-                self._pause(True)
+                if getattr(self,'optimizer_pause','menu')=='process':self.pause(reason='terminal')
+                else:
+                    if self.reward_mode=='engagement':self._prepare_terminal_pause()
+                    self._pause(True)
             except RuntimeError as exc:
                 # The fight transition is valid even if its subsequent menu
                 # request fails. Return it, then let Gym reset from the file
@@ -667,7 +684,7 @@ class TutorialGenichiroEnv(SoldierEnv):
         restore_checkpoint()
         self.need_restart=True;self.combat_ready=False;self.menu_paused=False
 
-    def pause(self):
+    def pause(self,reason='optimizer'):
         # PPO optimization pauses simulation mid-episode. Keep its accumulated
         # damage; preparation protection is enabled explicitly by reset().
         if getattr(self,'optimizer_pause','menu')=='process' and not self.menu_paused:
@@ -681,7 +698,8 @@ class TutorialGenichiroEnv(SoldierEnv):
             except Exception:
                 self.guardian.optimizer_paused=False;pause.close();raise
             self._process_pause=pause;self._process_pause_started=time.perf_counter()
-            print('[tutorial] process suspended for optimizer; combat stats preserved',flush=True)
+            self._process_pause_reason=reason
+            print(f'[tutorial] process suspended for {reason}; combat stats preserved',flush=True)
         else:self._pause(True)
 
     def _resume_optimizer(self):
@@ -693,7 +711,7 @@ class TutorialGenichiroEnv(SoldierEnv):
         self.ep_start+=duration;self.t_next=time.perf_counter()+self.dt
         self._process_pause=None
         if self.guardian:self.guardian.optimizer_paused=False
-        print(f'[tutorial] process resumed after optimizer ({duration:.3f}s)',flush=True)
+        print(f'[tutorial] process resumed after {getattr(self,"_process_pause_reason","optimizer")} ({duration:.3f}s)',flush=True)
 
     def close(self):
         try:self._resume_optimizer();self._pause(True)

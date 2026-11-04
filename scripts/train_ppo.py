@@ -369,6 +369,7 @@ def main() -> None:
         policy_prior=str(args.prior_data) if args.prior_data else None,
         guard_mode=args.guard_mode,
         optimizer_pause=args.optimizer_pause or ('process' if args.guard_support else 'menu'),
+        practice_reset_pause=args.optimizer_pause or ('process' if args.guard_support else 'menu'),
         deathblow_assist_in_real_evaluation=args.guard_support,
         label='hybrid scripted defense assistance' if args.guard_support else 'learned policy'),indent=2))
     hooks = Hooks(env, tracker, run_dir, time.time() + args.hours * 3600, imitation_data=args.imitation_data,prior_data=args.prior_data)

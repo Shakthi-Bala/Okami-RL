@@ -63,6 +63,7 @@ def main():
         for label,model in controllers:
             from sekirogym.observation_history import configure_history
             configure_history(env,int(getattr(model,'sekiro_history_length',1)),bool(getattr(model,'sekiro_grab_feature',False)))
+            env.optimizer_pause='process' if getattr(model,'sekiro_grab_feature',False) else 'menu'
             env.action_vocab=tuple(getattr(model,'sekiro_action_vocab',ACTION_VOCAB)) if model else GENICHIRO_ACTION_VOCAB
             env.guard_support=bool(getattr(model,'sekiro_guard_support',False))
             env.guard_mode=getattr(model,'sekiro_guard_mode','idle')
