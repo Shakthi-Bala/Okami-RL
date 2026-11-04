@@ -56,6 +56,14 @@ def safe_notify(*a, **k):
     _notify_queue.put((a, k))
 
 
+def save_and_close(model,env,recorder,path):
+    """A failed save or game cleanup must still stop screen/system-audio capture."""
+    try:model.save(path)
+    finally:
+        try:env.close()
+        finally:recorder.close()
+
+
 class Tracker:
     """Episode log, win GIFs, periodic Discord summaries."""
 
@@ -78,6 +86,7 @@ class Tracker:
         self.practice = target == "genichiro_tutorial"
         self.practice_lives = 1
         self.last_media=time.time()
+        self.initial_clip_retries=0
         self.recent_audits=deque(maxlen=25)
 
     def on_episode_end(self, info: dict) -> None:
@@ -100,7 +109,9 @@ class Tracker:
             print(f"[summary] ep {n} | steps {self.timesteps} | win rate (last {len(self.recent)}) {wr:.0%} | "
                   f"mean return {statistics.mean(rets):+.2f} | wins total {self.wins}"
                   + (f" | mean lives taken {statistics.mean(lives):.2f}" if lives else ""), flush=True)
-        if n==3 or n%100==0 or time.time()-self.last_media>=20*60:
+        missing_initial_clip=n>=3 and self.initial_clip_retries<3 and not any((self.dir/'samples').glob('*.mp4'))
+        if n==3 or missing_initial_clip or n%100==0 or time.time()-self.last_media>=20*60:
+            if missing_initial_clip:self.initial_clip_retries+=1
             self.last_media=time.time()
             threading.Thread(target=self._post_sample,args=(info.copy(),n),daemon=True).start()
         if time.time() - self.last_summary > self.summary_seconds:
@@ -205,6 +216,11 @@ class Hooks(BaseCallback):
         if not self.started:
             self.started = True
             self.tracker.rec._ensure_alive()
+            restart_capture=getattr(self.tracker.rec,'restart',None)
+            if callable(restart_capture):
+                # Fullscreen launch can leave an alive capture child with no
+                # frames. Refresh it once the game is playable, off the control loop.
+                threading.Thread(target=restart_capture,daemon=True).start()
             print("[train] LIVE policy steps are running", flush=True)
             threading.Thread(target=safe_notify, args=(
                 f"PPO policy stepping is now active against `{self.env.target_name}`. "
@@ -380,9 +396,7 @@ def main() -> None:
         status = f"crashed: {type(e).__name__}: {e}"
         traceback.print_exc()
     finally:
-        model.save(latest)
-        env.close()
-        recorder.close()
+        save_and_close(model,env,recorder,latest)
     print(f"[train] {status}", flush=True)
     safe_notify(f"⏹️ **Training {status}** after {model.num_timesteps:,} steps, {len(tracker.rows)} episodes, "
                 f"{tracker.wins} wins. Model saved to `runs/{args.run}/latest.zip`.",

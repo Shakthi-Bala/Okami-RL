@@ -107,7 +107,8 @@ def _capture_loop(cmds: mp.Queue, results: mp.Queue, seconds: float, fps: int, w
 class RollingRecorder:
     def __init__(self, seconds: float = 8.0, fps: int = 15, width: int = 480, audio_dir=None):
         self.args = (seconds, fps, width)
-        self._request_lock = threading.Lock()
+        self._request_lock = threading.RLock()
+        self._closed=False
         self.audio = None
         if audio_dir:
             from .audio import LoopbackAudio
@@ -121,8 +122,18 @@ class RollingRecorder:
         self.proc.start()
 
     def _ensure_alive(self) -> None:
+        if self._closed:return
         if not self.proc.is_alive():
             self._start()
+
+    def restart(self) -> None:
+        """Recreate capture after fullscreen transitions; audio stays running."""
+        with self._request_lock:
+            if self._closed:return
+            if self.proc.is_alive():
+                self.proc.terminate();self.proc.join(timeout=3)
+            self._start()
+            print('[capture] restarted screen worker after display transition/no frames',flush=True)
 
     def save_gif(self, path: str | Path, caption: str = "", seconds: float | None = None,
                  timeout: float = 120.0) -> Path | None:
@@ -134,6 +145,7 @@ class RollingRecorder:
 
     def _save(self, path, caption, seconds, timeout, kind):
         with self._request_lock:
+            if self._closed:return None
             self._ensure_alive()
             path = Path(path)
             path.parent.mkdir(parents=True, exist_ok=True)
@@ -149,17 +161,18 @@ class RollingRecorder:
                 return None
             finally:
                 self._ensure_alive()
+            if not out:self.restart()
             return Path(out) if out else None
 
     def close(self) -> None:
-        try:
-            self.cmds.put(("stop",))
-            self.proc.join(timeout=3)
-        finally:
-            if self.proc.is_alive():
-                self.proc.terminate()
-            if self.audio:
-                self.audio.close()
+        with self._request_lock:
+            self._closed=True
+            try:
+                self.cmds.put(("stop",))
+                self.proc.join(timeout=3)
+            finally:
+                if self.proc.is_alive():self.proc.terminate()
+                if self.audio:self.audio.close()
 
 
 def _encode_mp4(frames, fps, path, audio_path=None):

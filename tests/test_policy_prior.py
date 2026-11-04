@@ -17,6 +17,15 @@ from sekirogym.envs.combat_reward import combat_reward
 
 
 class PriorTests(unittest.TestCase):
+    def test_failed_game_cleanup_still_stops_recording(self):
+        from scripts.train_ppo import save_and_close
+        model=SimpleNamespace(save=Mock())
+        env=SimpleNamespace(close=Mock(side_effect=RuntimeError('game cleanup failed')))
+        recorder=SimpleNamespace(close=Mock())
+        with self.assertRaisesRegex(RuntimeError,'game cleanup failed'):
+            save_and_close(model,env,recorder,Path('latest.zip'))
+        recorder.close.assert_called_once()
+
     def model(self):
         class Env(gym.Env):
             observation_space=gym.spaces.Box(-1.,1.,(48,),np.float32)
