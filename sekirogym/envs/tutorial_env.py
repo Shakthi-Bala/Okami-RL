@@ -707,8 +707,11 @@ class TutorialGenichiroEnv(SoldierEnv):
         if pause is None:return
         pause.close()
         duration=max(0.,time.perf_counter()-self._process_pause_started)
-        for track in (self.t_track,self.o_track):track.since+=duration
-        self.ep_start+=duration;self.t_next=time.perf_counter()+self.dt
+        # The first preparation pause precedes creation of episode clocks.
+        for track in (getattr(self,'t_track',None),getattr(self,'o_track',None)):
+            if track is not None:track.since+=duration
+        if getattr(self,'ep_start',None) is not None:self.ep_start+=duration
+        self.t_next=time.perf_counter()+self.dt
         self._process_pause=None
         if self.guardian:self.guardian.optimizer_paused=False
         print(f'[tutorial] process resumed after {getattr(self,"_process_pause_reason","optimizer")} ({duration:.3f}s)',flush=True)

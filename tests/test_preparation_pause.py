@@ -5,6 +5,17 @@ from sekirogym.envs.tutorial_env import TutorialGenichiroEnv
 
 
 class PreparationPauseTests(unittest.TestCase):
+    def test_first_reset_resume_does_not_require_episode_clocks(self):
+        from unittest.mock import patch
+        env=TutorialGenichiroEnv.__new__(TutorialGenichiroEnv)
+        pause=Mock();env._process_pause=pause;env._process_pause_started=10.;env.dt=.1
+        env.guardian=SimpleNamespace(optimizer_paused=True)
+        with patch('sekirogym.envs.tutorial_env.time.perf_counter',return_value=11.):
+            env._resume_optimizer()
+        pause.close.assert_called_once()
+        self.assertIsNone(env._process_pause)
+        self.assertFalse(env.guardian.optimizer_paused)
+
     def env(self,protected=True):
         env=TutorialGenichiroEnv.__new__(TutorialGenichiroEnv)
         env.guardian=SimpleNamespace(protected=protected)
