@@ -462,6 +462,15 @@ class TutorialGenichiroEnv(SoldierEnv):
         self._resume_optimizer()
         self._pause(False)
 
+    def _pause_completed_episode(self):
+        if not self.guardian or not self.guardian.protected:
+            raise RuntimeError('Completed episode pause requires protection')
+        # Let a terminal hit-stun finish safely before freezing animation.
+        # Freezing immediately can carry that stagger into the next movement probe.
+        if self.reward_mode=='engagement':self._prepare_terminal_pause()
+        if getattr(self,'optimizer_pause','menu')=='process':self.pause(reason='terminal')
+        else:self._pause(True)
+
     def _reset_once(self,*,seed=None,options=None):
         if self.need_restart or not self.combat_ready:
             self._resume_optimizer()
@@ -659,10 +668,7 @@ class TutorialGenichiroEnv(SoldierEnv):
             if self.on_episode_end: self.on_episode_end(info)
             # Capture policy footage before a potentially long menu wait.
             try:
-                if getattr(self,'optimizer_pause','menu')=='process':self.pause(reason='terminal')
-                else:
-                    if self.reward_mode=='engagement':self._prepare_terminal_pause()
-                    self._pause(True)
+                self._pause_completed_episode()
             except RuntimeError as exc:
                 # The fight transition is valid even if its subsequent menu
                 # request fails. Return it, then let Gym reset from the file

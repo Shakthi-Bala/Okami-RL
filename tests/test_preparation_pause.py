@@ -45,5 +45,14 @@ class PreparationPauseTests(unittest.TestCase):
         env._resume_preparation()
         self.assertEqual(events,['resume',('menu',False)])
 
+    def test_completed_hit_recovers_under_protection_before_animation_freezes(self):
+        env=self.env();env.reward_mode='engagement';events=[]
+        env._prepare_terminal_pause=Mock(side_effect=lambda:events.append('separate-and-settle'))
+        env.pause.side_effect=lambda **kwargs:events.append(kwargs['reason'])
+        env._pause_completed_episode()
+        self.assertEqual(events,['separate-and-settle','terminal'])
+        env.guardian.protected=False
+        with self.assertRaisesRegex(RuntimeError,'requires protection'):env._pause_completed_episode()
+
 
 if __name__=='__main__':unittest.main()
