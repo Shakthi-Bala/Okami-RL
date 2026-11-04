@@ -165,7 +165,7 @@ class Tracker:
 
 
 class Hooks(BaseCallback):
-    def __init__(self, env: SoldierEnv, tracker: Tracker, run_dir: Path, deadline: float, imitation_data=None):
+    def __init__(self, env: SoldierEnv, tracker: Tracker, run_dir: Path, deadline: float, imitation_data=None,prior_data=None):
         super().__init__()
         self.env, self.tracker, self.dir, self.deadline = env, tracker, run_dir, deadline
         self.last_ckpt = 0
@@ -173,6 +173,12 @@ class Hooks(BaseCallback):
         self.pending_milestone = None
         self.pending_control_recovery = False
         self.imitation_data = None
+        self.prior_data=None
+        if prior_data is not None:
+            with np.load(prior_data,allow_pickle=False) as data:
+                self.prior_data=(data['obs'].copy(),data['probabilities'].copy())
+            if self.prior_data[0].shape[1:]!=env.observation_space.shape:
+                raise ValueError('Policy prior observation shape mismatch')
         if imitation_data is not None:
             with np.load(imitation_data,allow_pickle=False) as data:
                 train=~data['validation'].astype(bool)
@@ -239,6 +245,12 @@ class Hooks(BaseCallback):
 
     def _on_rollout_start(self) -> None:
         if self.started and self.num_timesteps:
+            if getattr(self,'prior_data',None) is not None:
+                from sekirogym.policy_prior import stabilize_actor
+                record=stabilize_actor(self.model,*self.prior_data,seed=self.num_timesteps)
+                record['timesteps']=self.num_timesteps
+                with (self.dir/'policy_prior.jsonl').open('a') as output:output.write(json.dumps(record)+'\n')
+                print(f'[train] soft policy-prior check: {record}',flush=True)
             if self.imitation_data is not None:
                 from sekirogym.imitation import rehearse
                 # PPO has consumed the previous rollout. Update only now, with
@@ -288,9 +300,12 @@ def main() -> None:
     ap.add_argument('--guard-mode',choices=('idle','threat'),default='idle')
     ap.add_argument('--optimizer-pause',choices=('menu','process'),default=None)
     ap.add_argument('--history-length',type=int,choices=range(1,17),default=1)
+    ap.add_argument('--grab-feature',action='store_true',help='Add the verified tutorial 4100 grab/clinch indicator')
+    ap.add_argument('--prior-data',type=Path,help='Soft policy probabilities on recorded non-grab contexts')
     args = ap.parse_args()
     if args.history_length > 1 and args.imitation_data:
         ap.error('History policies need sequence demonstrations; single-frame imitation data is incompatible')
+    if args.prior_data and args.imitation_data:ap.error('Choose soft prior or hard-action imitation')
     run_dir = ROOT / "runs" / args.run
     (run_dir / "checkpoints").mkdir(parents=True, exist_ok=True)
 
@@ -302,11 +317,11 @@ def main() -> None:
     try:
         tutorial_options=dict(practice_lives=args.practice_lives,loss_hp_fraction=args.loss_hp_fraction,
                               reward_mode=args.reward_mode,guard_support=args.guard_support,guard_mode=args.guard_mode,
-                              diagnostics_path=run_dir/'combat_trace.jsonl' if args.guard_support or args.history_length>1 else None,
+                              diagnostics_path=run_dir/'combat_trace.jsonl' if args.guard_support or args.history_length>1 or args.grab_feature else None,
                               optimizer_pause=args.optimizer_pause or ('process' if args.guard_support else 'menu')) if tracker.practice else {}
         env = env_class(target=args.target, max_seconds=args.max_seconds, on_episode_end=tracker.on_episode_end,**tutorial_options)
         from sekirogym.observation_history import configure_history
-        configure_history(env,args.history_length)
+        configure_history(env,args.history_length,args.grab_feature)
         env.episode = len(tracker.rows)
     except Exception:
         recorder.close()
@@ -344,15 +359,19 @@ def main() -> None:
     (run_dir/'action_vocabulary.json').write_text(json.dumps(model.sekiro_action_vocab))
     model.sekiro_guard_support=args.guard_support
     model.sekiro_history_length=args.history_length
+    model.sekiro_grab_feature=args.grab_feature
     model.sekiro_guard_mode=args.guard_mode
     model.sekiro_deathblow_assist=args.guard_support
     (run_dir/'controller_contract.json').write_text(json.dumps(dict(guard_support=args.guard_support,
         history_length=args.history_length,
+        grab_feature=args.grab_feature,
+        temperature=getattr(model.policy,'temperature',1.),
+        policy_prior=str(args.prior_data) if args.prior_data else None,
         guard_mode=args.guard_mode,
         optimizer_pause=args.optimizer_pause or ('process' if args.guard_support else 'menu'),
         deathblow_assist_in_real_evaluation=args.guard_support,
         label='hybrid scripted defense assistance' if args.guard_support else 'learned policy'),indent=2))
-    hooks = Hooks(env, tracker, run_dir, time.time() + args.hours * 3600, imitation_data=args.imitation_data)
+    hooks = Hooks(env, tracker, run_dir, time.time() + args.hours * 3600, imitation_data=args.imitation_data,prior_data=args.prior_data)
     try:
         model.learn(total_timesteps=10_000_000, callback=hooks, reset_num_timesteps=not latest.exists())
         status = "finished"

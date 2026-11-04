@@ -19,8 +19,11 @@ def combat_reward(previous_player, previous_boss, player, boss, action, evasion_
     components['disengagement_cost']=.015*min(1,max(0,(distance-4)/8))
     if mode=='engagement':
         components['disengagement_cost']=.08*min(1,max(0,(distance-4)/4))
+    # Recorded tutorial grab/clinch 4100 is outside the broad 3000-series flag.
+    # Avoid discouraging defensive attempts during this verified damaging move.
+    threat=boss.attacking or (boss.hp_max==1598 and boss.action_id%100_000_000==4100)
     components['evasion_spam_cost']=(.015 if action in (4,9) and evasion_run>=3
-                                    and not (boss.attacking and distance<5) else 0.)
+                                    and not (threat and distance<5) else 0.)
     # A deflection can raise Wolf's posture without costing HP. Penalizing that
     # increment against the boss's much larger posture pool discouraged defense.
     components['posture_break_cost']=.5 if previous_player.posture>0 and player.posture<=0 else 0.

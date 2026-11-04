@@ -427,6 +427,8 @@ class SoldierEnv(gym.Env):
         last = [0.0] * len(ACTIONS)
         last[self.last_action] = 1.0
         v += last + [float(locked)]
+        if getattr(self,'grab_feature',False):
+            v.append(float(bool(tg and tg.hp_max==1598 and tg.action_id%100_000_000==4100)))
         observation = np.asarray(v, dtype=np.float32)
         history = getattr(self, 'observation_history', None)
         return history.append(observation) if history else observation

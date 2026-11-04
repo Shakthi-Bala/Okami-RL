@@ -59,6 +59,20 @@ def prepare_fight_start(env):
                 env.game.set_hp_posture(env.game.player_ins(),me.hp_max,me.posture_max),
                 env.game.set_hp_posture(env.target_ins,boss.hp_max,boss.posture_max))):
         raise RuntimeError('Paused full-fight preparation restore failed')
+    # Separating the actors at the entrance can drop R3 lock. Teleporting back
+    # while paused does not re-establish it. Let the game accept a measured
+    # lock recovery under preparation protection before removing the guardian.
+    env._pause(False)
+    cur=env._ensure_reset_lock(env._read())
+    env._pause(True)
+    me,boss,*_=cur
+    # Lock recovery can expose the protected actors to attacks. Restore only
+    # their normal stats, without another position change that could drop lock.
+    if not all((env.game.set_hp_posture(env.game.player_ins(),me.hp_max,me.posture_max),
+                env.game.set_hp_posture(env.target_ins,boss.hp_max,boss.posture_max))):
+        raise RuntimeError('Post-lock full-fight stat restore failed')
+    if env.game.target_handle()!=env.target_handle:
+        raise RuntimeError('Full-fight preparation lock did not survive pause')
 
 
 def fight(env, model, folder, seconds, assisted, deterministic=True):
@@ -216,6 +230,8 @@ def main():
     for metadata,model in zip(policies,models):
         metadata.update(guard_assistance=bool(getattr(model,'sekiro_guard_support',False)),
                         history_length=int(getattr(model,'sekiro_history_length',1)),
+                        grab_feature=bool(getattr(model,'sekiro_grab_feature',False)),
+                        temperature=getattr(model.policy,'temperature',1.),
                         guard_mode=getattr(model,'sekiro_guard_mode','idle'),
                         deathblow_assist=args.deathblow_assist or bool(getattr(model,'sekiro_deathblow_assist',False)))
     folder = args.output_dir or ROOT/'recordings'/('genichiro_eval_'+dt.datetime.now(dt.timezone.utc).strftime('%Y%m%d_%H%M%S'))
@@ -241,7 +257,7 @@ def main():
             if args.stochastic:model.set_random_seed(sampling_seed)
             env.action_vocab=tuple(getattr(model,'sekiro_action_vocab',ACTION_VOCAB))
             from sekirogym.observation_history import configure_history
-            configure_history(env,int(getattr(model,'sekiro_history_length',1)))
+            configure_history(env,int(getattr(model,'sekiro_history_length',1)),bool(getattr(model,'sekiro_grab_feature',False)))
             report['checkpoint_restored'] = False
             try:
                 row = fight(env, model, folder/f'attempt_{number:02}', args.fight_seconds, args.deathblow_assist,

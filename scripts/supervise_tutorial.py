@@ -89,6 +89,8 @@ def write_report(folder,state):
                       +'Run: runs/'+folder.name+'\n\n'
                       +'Reward mode: '+str(state.get('reward_mode','legacy'))+'\n\n'
                       +'Observation history length: '+str(state.get('history_length',1))+' frames\n\n'
+                      +'Dedicated grab feature: '+str(state.get('grab_feature',False))+'\n\n'
+                      +'Soft policy-prior data: '+str(state.get('prior_data','not enabled'))+'\n\n'
                       +'Scripted guard assistance: '+str(state.get('guard_support',False))
                       +' (mode '+str(state.get('guard_mode','none'))+'). This is an explicitly assisted hybrid when enabled.\n\n'
                       +'Practice policy gate: '+str(state.get('last_policy_gate','not run'))+'\n\n'
@@ -256,6 +258,8 @@ def main():
     ap.add_argument('--guard-mode',choices=('idle','threat'),default='idle')
     ap.add_argument('--history-length',type=int,choices=range(1,17),default=1)
     ap.add_argument('--optimizer-pause',choices=('menu','process'),default=None)
+    ap.add_argument('--grab-feature',action='store_true')
+    ap.add_argument('--prior-data',type=Path)
     ap.add_argument('--eval-reserve-minutes',type=float,
                     help='Explicit final-evaluation reserve, at least 25 minutes')
     ap.add_argument('--evaluate-latest',action='store_true',help='Explicit experiment: evaluate final continuation, retaining prior candidates separately')
@@ -278,7 +282,7 @@ def main():
     if args.adaptive_engagement and not args.init_checkpoint:ap.error('adaptive-engagement needs an explicit parent')
     if args.performance_gate and not args.adaptive_engagement:ap.error('performance-gate requires adaptive-engagement')
     if args.eval_reserve_minutes is not None and args.eval_reserve_minutes<25:ap.error('Evaluation reserve must be at least 25 minutes')
-    for path in (args.imitation_data,args.evaluation_reference):
+    for path in (args.imitation_data,args.evaluation_reference,args.prior_data):
         if path is not None and not path.is_file():ap.error(f'Required input does not exist: {path}')
     if not 10<=args.engagement_check_seconds<=90:ap.error('engagement-check-seconds must be 10 to 90')
     if args.protected_reference and not args.protected_reference.is_file():ap.error('protected-reference does not exist')
@@ -308,6 +312,8 @@ def main():
     state['reward_mode']=args.reward_mode
     state['history_length']=args.history_length
     state['optimizer_pause']=args.optimizer_pause
+    state['grab_feature']=args.grab_feature
+    state['prior_data']=str(args.prior_data) if args.prior_data else None
     state_file=folder/'supervisor.json'
     stop=folder/'STOP';pid=args.adopt_pid;failures=0
     # Wall time can change while the PC is running. Never extend the user's
@@ -396,6 +402,8 @@ def main():
                 command.extend(['--reward-mode',args.reward_mode])
                 command.extend(['--history-length',str(args.history_length)])
                 if args.optimizer_pause:command.extend(['--optimizer-pause',args.optimizer_pause])
+                if args.grab_feature:command.append('--grab-feature')
+                if args.prior_data:command.extend(['--prior-data',str(args.prior_data)])
                 if args.guard_support:command.extend(['--guard-support','--guard-mode',args.guard_mode])
                 if args.imitation_data:command.extend(['--imitation-data',str(args.imitation_data)])
                 if args.init_checkpoint:command.extend(['--init-checkpoint',str(args.init_checkpoint)])
@@ -426,7 +434,7 @@ def main():
             kill_tree(pid)
             state['phase']='evaluating'
             evaluation=folder/'full_evaluation'/state['session']
-            post('Training budget finished; starting recorded real two-life attempts with frozen policies. '
+            post('Training collection ended ('+str(state.get('training_stopped_reason','scheduled evaluation reserve'))+'); starting recorded real two-life attempts with frozen policies. '
                  'Combat memory is read-only. Both deathblows require video confirmation; no simulated win claims.')
             eval_command=[sys.executable,'-u',str(ROOT/'scripts/evaluate_tutorial_fight.py'),
                           '--run',args.run,'--attempts','2' if args.compare_parent else '3',
@@ -448,7 +456,7 @@ def main():
                     time.sleep(3)
                 if alive(pid):kill_tree(pid)
             state['evaluation_report']=str((evaluation/'evaluation.json').relative_to(ROOT))
-            state['phase']='budget_complete'
+            state['phase']='early_stopped' if state.get('training_stopped_reason') else 'budget_complete'
         if state['phase']=='supervising':state['phase']='stopped' if stop.exists() else 'budget_complete'
     except Exception as exc:
         state['phase']='supervisor_error';state['error']=f'{type(exc).__name__}: {exc}'

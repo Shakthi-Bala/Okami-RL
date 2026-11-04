@@ -12,6 +12,33 @@ def boss(hp=1598, posture=660):
 
 
 class EvidenceTests(unittest.TestCase):
+    def test_evaluation_recovers_lock_after_preparation_teleport_before_removing_guardian(self):
+        from scripts.evaluate_tutorial_fight import prepare_fight_start
+        from unittest.mock import Mock
+        events=[]
+        actors=(SimpleNamespace(hp_max=320,posture_max=120,dead=False),
+                SimpleNamespace(hp_max=1598,posture_max=660,dead=False),False,[])
+        guardian=SimpleNamespace(protected=False)
+        def write(*args):
+            self.assertTrue(guardian.protected)
+            self.assertEqual(events[-1],'pause')
+            return True
+        def pause(value):events.append('pause' if value else 'play')
+        def recover(cur):
+            self.assertTrue(guardian.protected)
+            self.assertEqual(events[-1],'play')
+            events.append('relock')
+            return (*cur[:2],True,[])
+        env=SimpleNamespace(reset=Mock(),guardian=guardian,
+            _prepare_terminal_pause=Mock(),_pause=pause,_read=Mock(return_value=actors),
+            _ensure_reset_lock=Mock(side_effect=recover),start=(1,2,3),home=(4,5,6),
+            target_handle=123,target_ins=456,game=SimpleNamespace(
+                set_player_position=write,set_position=write,set_hp_posture=write,
+                player_ins=lambda:1,target_handle=lambda:123))
+        prepare_fight_start(env)
+        self.assertEqual(events,['pause','play','relock','pause'])
+        env._ensure_reset_lock.assert_called_once_with(actors)
+
     def test_after_file_restore_next_attempt_rebuilds_protected_session(self):
         from scripts.evaluate_tutorial_fight import restore_attempt_checkpoint
         from sekirogym.envs.tutorial_env import TutorialGenichiroEnv
@@ -107,12 +134,13 @@ class EvidenceTests(unittest.TestCase):
                 self.game=Memory(allow_writes=True)
                 self.preparation_memory=self.game
                 self.guardian=SimpleNamespace(close=lambda:None)
-                self.samples=iter([boss(),boss(hp=1,posture=0),boss()]
+                self.samples=iter([boss(),boss(),boss(hp=1,posture=0),boss()]
                                   +[boss(hp=0,posture=0)]*20)
             def _new_session(self): pass
             def reset(self):self._new_session()
             def _prepare_terminal_pause(self):pass
             def _pause(self,value): pass
+            def _ensure_reset_lock(self,cur):return cur
             def assert_playing(self): pass
             def _read(self):
                 from sekirogym.game import CharacterState
@@ -147,7 +175,7 @@ class EvidenceTests(unittest.TestCase):
             self.assertEqual(row['result'],'victory_candidate_requires_review')
             self.assertFalse(row['verified_full_win'])
             self.assertEqual(row['deathblow_inputs'],0)
-            self.assertEqual(env.preparation_memory.write_calls,4)
+            self.assertEqual(env.preparation_memory.write_calls,6)
             self.assertEqual(readonly.write_calls,0)
 
 

@@ -28,12 +28,14 @@ class ObservationHistory:
         return np.concatenate(self.frames)
 
 
-def configure_history(env, length=1):
-    env.observation_history = ObservationHistory(length)
-    env.observation_space = gym.spaces.Box(-1., 1., (48 * length,), np.float32)
+def configure_history(env, length=1, grab_feature=False):
+    env.grab_feature=bool(grab_feature)
+    width=49 if grab_feature else 48
+    env.observation_history = ObservationHistory(length,width)
+    env.observation_space = gym.spaces.Box(-1., 1., (width * length,), np.float32)
 
 
-def expand_policy(source, length):
+def expand_policy(source, length, *, grab_feature=False, temperature=1.):
     """Preserve current-frame logits/value and Adam moments while adding history.
 
     Older-frame input weights/moments start at zero. Other learned tensors and
@@ -46,18 +48,30 @@ def expand_policy(source, length):
 
     if source.observation_space.shape != (48,):
         raise ValueError('Expansion requires an original 48-feature policy')
-    if not 2 <= length <= 16:
-        raise ValueError('Expansion requires 2 to 16 frames')
-    model = PPO(source.policy_class,
+    if not (2 <= length <= 16 or length==1 and grab_feature):
+        raise ValueError('Expansion requires history or a new grab feature')
+    if not 1. <= temperature <= 3.:
+        raise ValueError('Temperature must be between 1 and 3')
+    policy_kwargs=copy.deepcopy(source.policy_kwargs)
+    policy_class=source.policy_class
+    if temperature!=1.:
+        from sekirogym.policy_prior import TemperaturePolicy
+        policy_class=TemperaturePolicy
+        policy_kwargs['temperature']=temperature
+    width=49 if grab_feature else 48
+    columns=[None]*(width*length)
+    start=(length-1)*width
+    columns[start:start+48]=list(range(48))
+    model = PPO(policy_class,
                 env=None, _init_setup_model=False,
-                policy_kwargs=copy.deepcopy(source.policy_kwargs),
+                policy_kwargs=policy_kwargs,
                 n_steps=source.n_steps, batch_size=source.batch_size,
                 n_epochs=source.n_epochs, learning_rate=source.learning_rate,
                 gamma=source.gamma, gae_lambda=source.gae_lambda,
                 clip_range=source.clip_range, ent_coef=source.ent_coef,
                 vf_coef=source.vf_coef, max_grad_norm=source.max_grad_norm,
                 target_kl=source.target_kl, device='cpu')
-    model.observation_space = gym.spaces.Box(-1., 1., (48 * length,), np.float32)
+    model.observation_space = gym.spaces.Box(-1., 1., (width * length,), np.float32)
     model.action_space = source.action_space
     model.n_envs = 1
     model._setup_model()
@@ -69,9 +83,10 @@ def expand_policy(source, length):
             expanded[name] = value.clone()
         elif (name in ('mlp_extractor.policy_net.0.weight',
                        'mlp_extractor.value_net.0.weight')
-              and target.shape == (value.shape[0], value.shape[1] * length)):
+              and target.shape == (value.shape[0], width * length)):
             target.zero_()
-            target[:, -48:] = value
+            for index,old_index in enumerate(columns):
+                if old_index is not None:target[:,index]=value[:,old_index]
         else:
             raise ValueError(f'Unsupported policy architecture: {name}')
     model.policy.load_state_dict(expanded)
@@ -85,10 +100,11 @@ def expand_policy(source, length):
             if not isinstance(value, torch.Tensor) or value.ndim == 0:
                 continue
             if value.shape != parameter.shape:
-                if value.ndim != 2 or value.shape[1] != 48 or parameter.shape[1] != 48 * length:
+                if value.ndim != 2 or value.shape[1] != 48 or parameter.shape[1] != width * length:
                     raise ValueError(f'Unsupported optimizer slot: {name}')
                 slot = torch.zeros_like(parameter)
-                slot[:, -48:] = value
+                for column,old_index in enumerate(columns):
+                    if old_index is not None:slot[:,column]=value[:,old_index]
                 optimizer['state'][index][name] = slot
     model.policy.optimizer.load_state_dict(optimizer)
     for name in ('sekiro_action_vocab', 'sekiro_guard_support', 'sekiro_guard_mode',
@@ -96,6 +112,8 @@ def expand_policy(source, length):
         if hasattr(source, name):
             setattr(model, name, copy.deepcopy(getattr(source, name)))
     model.sekiro_history_length = length
+    model.sekiro_grab_feature=bool(grab_feature)
+    model.sekiro_temperature=temperature
     model.num_timesteps = source.num_timesteps
     model._n_updates = source._n_updates
     return model
