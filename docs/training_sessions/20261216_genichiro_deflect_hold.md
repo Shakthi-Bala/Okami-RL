@@ -117,3 +117,17 @@ Progress (frozen practice, sampled, 2 × 60 s fights per policy per check):
 
 Drift of the check-3 candidate from v7: KL 0.030, entropy 1.118 (v7 1.079), 16% argmax flips,
 mostly `attack → idle/back`. Practice evidence only; the real comparison decides.
+| 4 | 23,861 | 0.121 | 0.355 | stale 1 |
+
+Mean over four checks: candidate 0.295, v7 0.267, inside the noise. The check-3 candidate is kept
+as `runs/genichiro_20261216/v20_check3_candidate.zip` (`ecc9522c…`).
+
+**Interruption at 14:55 UTC.** The supervisor exited with `PermissionError: Access is denied` while
+swapping `supervisor.tmp` over `supervisor.json`: my monitoring loop had the file open for a read,
+and Windows refuses a rename over an open file. The existing error path archived the policies and
+restored the save. Fix: `replace_state` retries the swap for about 5 s (commit abe6292, 2 tests).
+Monitoring now reads only the per-check `decision.json` files.
+
+Training resumed in the same run folder from `latest.zip` (23,861 steps) until 17:10 UTC, without
+the supervisor's built-in final evaluation: a fresh supervisor would lose the gate history and
+could pick the wrong candidate. The final real comparison is run explicitly instead.
