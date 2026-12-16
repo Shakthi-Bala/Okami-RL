@@ -205,3 +205,34 @@ any policy tested today (v7 deterministic 17.8% over 9 fights, v7 sampled 11.7% 
 Next: train from `v20_final.zip` with two-life practice but a longer budget (one 2-hour block gave
 a single life-1 take), or curriculum first on the life-1 break rate in sampled mode; measure in
 real fights the rate of reaching life 2 and the damage dealt in life 2.
+
+## 10. Evening extension (until 6 PM Eastern): v22, one-life sampled practice
+
+The second life was reached in only 1 of 105 v21 practice episodes, so two-life practice gave
+almost no learning signal there. The bottleneck is the first-life (posture-break) rate, which was
+also where sampled-mode training showed real gains (v20). v22 (`ppo_genichiro_stochastic_v22`)
+continues from `v20_final.zip` with the v20 settings (`--practice-lives 1`, 90 s episodes, 60 s
+gate checks, gate parent `v20_final.zip`) until 22:20 UTC, then a sampled real comparison against
+v20_final scored on boss damage and how often Genichiro's second life is reached.
+
+### v22 result: no improvement over v20_final
+
+15,518 collected steps, 63 practice episodes, 0 practice life-wins; one gate check (candidate
+0.072 vs v20_final 0.406). Save restored and verified. Policy `runs/genichiro_20261216/v22_final.zip`
+(`ddb24441…`).
+
+Real comparison (`runs/genichiro_20261216/v22_real_eval`, sampled seed 20261028, 4 alternating fights
+each, no assistance); v20_final pooled over all 11 of its sampled real fights today:
+
+| Policy | Fights | Boss HP damage per fight | Mean | Peak posture mean | Reached life 2 |
+|--------|------:|--------------------------|-----:|------------------:|---------------:|
+| v20_final | 11 | 10, 5, 100, 30, 35, 20, 40, 30, 5, 25, 20% | 29.1% | 36.3% | 1 / 11 |
+| v22_final | 4 | 25, 5, 15, 5% | 12.5% | 40.0% | 0 / 4 |
+
+v22 keeps posture pressure up but converts less of it into HP damage. **End of day: `v20_final.zip`
+remains the best policy** (1 first deathblow in 11 sampled real fights). Genichiro has two lives;
+there are still 0 full wins and no second-life deathblow.
+
+Short continuations (v21: 25.7k steps, v22: 15.5k) from v20_final have not improved it so far.
+Next: a longer uninterrupted sampled-mode run from v20_final (several hours), judged on the real
+first-deathblow rate over ≥10 fights before moving to two-life practice.
