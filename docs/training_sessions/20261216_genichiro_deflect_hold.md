@@ -171,3 +171,13 @@ deathblow markers, 44.5 s shows the Wolf's deathblow thrust, 46 s shows one mark
   first first-life success since then and the first ever from a fine-tuned policy.
 - Next: more sampled real fights of `v20_final.zip` vs v7 (both sampled and greedy) to estimate
   the first-life rate; continue sampled-mode training from `v20_final.zip`.
+
+## 9. Afternoon extension (until 4 PM Eastern): two-life practice, v21
+
+Genichiro has two lives; a real win needs two deathblows, and everything above (including v20's
+real deathblow and its 3 practice wins) is first-life only. v21 (`ppo_genichiro_twolife_v21`)
+continues from `v20_final.zip` in sampled mode with `--practice-lives 2`: after the first posture
+break the boss refills and the episode continues on the Wolf's remaining HP (loss still at 35%),
+so a practice win needs both lives. Episode cap raised 90 → 180 s, gate checks 60 → 90 s; parent
+for the gate is `v20_final.zip`. Training until 20:10 UTC, then a sampled real comparison of v21
+against v20_final, finished before 21:00 UTC.
