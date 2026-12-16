@@ -82,3 +82,19 @@ Because the second block was on the same path (two more stale checks would end i
 with the supervisor's STOP file. That kills the trainer, writes the report, restores the save
 (verified: live save `d6f2a39f…` equals the immutable backup) and skips the built-in 2+2 final
 evaluation, which I replaced with a larger real comparison below.
+
+## 6. Larger real comparison: deflect-hold has no measurable effect
+
+`runs/genichiro_20261216/deflect_hold_real_n5`, 5 alternating attempts each, deterministic,
+read-only combat, no assistance. Pooled with today's earlier real fights:
+
+| Policy | Fights | Boss HP damage (mean ± sd) | Peak posture | Hits taken | Combat s |
+|--------|------:|---------------------------:|-------------:|-----------:|---------:|
+| v7 | 9 | 17.8% ± 8.0 | 26.2% | 3.8 | 27.1 |
+| v7 + deflect_hold | 7 | 17.9% ± 8.1 | 26.8% | 4.0 | 26.6 |
+| v18 milestone | 2 | 7.5% | 9.9% | 5.0 | 18.8 |
+
+No first deathblow and no boss life transition in any of the 18 fights. Holding guard after a
+deflect does not reduce hits: the hits come from the policy choosing to move or attack after
+deflecting, not from the controller releasing guard. The option stays available (off by default)
+but is not a fix.
