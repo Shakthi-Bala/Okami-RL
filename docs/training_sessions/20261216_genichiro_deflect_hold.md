@@ -55,4 +55,30 @@ deflect-hold seed. Settings match the Nov 4 configuration except: no grab featur
 (both were built for the 49-input seeds; v7 has 48 inputs), and `--deflect-hold`. Training stops at
 12:15 PM Eastern, leaving 45 minutes for the final real comparison against original v7.
 
-Results are appended below when the session ends.
+### v19 result: training made the frozen policy worse; stopped at 12:24 UTC
+
+22,879 collected steps, 106 practice episodes, 0 simulated lives, 0 practice wins.
+
+| Gate check | Candidate pressure | Seed (parent) pressure | Decision |
+|-----------:|-------------------:|-----------------------:|----------|
+| 1 | 0.141 | 0.490 | stale 1 |
+| 2 | 0.143 | 0.347 | stale 2 |
+| 3 | 0.168 | 0.229 | rejected → rollback to seed, entropy 0.02 |
+| 4 | 0.061 | 0.204 | stale 1 (second block) |
+
+Pressure = boss HP damage + 0.5 × peak posture pressure, mean of two deterministic 60 s practice
+fights. The candidate was below its own starting point in 4/4 checks. Historically (32 checks across
+v8–v18) the candidate and parent run positions average the same survival, so run order does not
+explain this. Sampled training episodes were flat to slightly worse (quarter means 22.0 → 19.9 →
+19.8 → 18.5 s survival, about ±2 s standard error).
+
+Diagnosis with `scripts/policy_drift.py` on 423 real v7 fight contexts: after ~10k steps the
+candidate's mean KL from the seed was only 0.008 and its entropy was unchanged (1.075 vs 1.079), yet
+11% of the deterministic (argmax) choices flipped, mostly `back → idle` and `attack → idle`. v7 sits
+close to ties between actions, so small PPO updates change many greedy decisions, and both the gate
+and the real evaluation are greedy. This matches the drift seen across v8–v18.
+
+Because the second block was on the same path (two more stale checks would end it), I stopped it
+with the supervisor's STOP file. That kills the trainer, writes the report, restores the save
+(verified: live save `d6f2a39f…` equals the immutable backup) and skips the built-in 2+2 final
+evaluation, which I replaced with a larger real comparison below.
