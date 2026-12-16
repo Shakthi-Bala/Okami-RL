@@ -98,3 +98,22 @@ No first deathblow and no boss life transition in any of the 18 fights. Holding 
 deflect does not reduce hits: the hits come from the policy choosing to move or attack after
 deflecting, not from the controller releasing guard. The option stays available (off by default)
 but is not a fix.
+
+## 7. v20: train and judge the sampled policy (stochastic mode)
+
+PPO optimizes the sampled policy, but every gate check and real evaluation so far read out the
+argmax, which flips on tiny updates. v20 (`ppo_genichiro_stochastic_v20`) starts from plain v7
+(copy `runs/genichiro_20261216/v7_seed_copy.zip`, same SHA `361fc1da…`, no deflect-hold) with the
+existing `--stochastic-policy` option: frozen gate checks and the final real comparison sample
+actions with a fixed seed (20261028) for both policies. All other settings as v19.
+
+Progress (frozen practice, sampled, 2 × 60 s fights per policy per check):
+
+| Check | Steps | Candidate pressure | v7 pressure | Gate |
+|------:|------:|-------------------:|------------:|------|
+| 1 | 4,431 | 0.362 | 0.226 | improved |
+| 2 | 11,184 | 0.218 | 0.249 | stale 1 |
+| 3 | 16,565 | 0.480 | 0.226 | improved |
+
+Drift of the check-3 candidate from v7: KL 0.030, entropy 1.118 (v7 1.079), 16% argmax flips,
+mostly `attack → idle/back`. Practice evidence only; the real comparison decides.
