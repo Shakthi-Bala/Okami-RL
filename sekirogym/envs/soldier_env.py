@@ -118,6 +118,15 @@ class SoldierEnv(gym.Env):
             self._user32.ShowWindow(hwnd, 9)
             self._user32.SetForegroundWindow(hwnd)
             time.sleep(0.5)
+            if self._user32.GetForegroundWindow() != hwnd:
+                # Windows refuses SetForegroundWindow from a background process
+                # unless it recently received input. A synthetic Alt tap counts as
+                # input, so the retry is allowed (verified live 2026-12-16 when the
+                # game sat on the title screen without focus and ignored the pad).
+                self._user32.keybd_event(0x12, 0, 0, 0)       # VK_MENU down
+                self._user32.keybd_event(0x12, 0, 0x0002, 0)  # VK_MENU up
+                self._user32.SetForegroundWindow(hwnd)
+                time.sleep(0.5)
         return bool(hwnd and self._user32.GetForegroundWindow()==hwnd)
 
     def _wait_in_game(self, timeout: float = 120.0) -> CharacterState:
