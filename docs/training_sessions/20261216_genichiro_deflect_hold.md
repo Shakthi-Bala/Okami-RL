@@ -131,3 +131,43 @@ Monitoring now reads only the per-check `decision.json` files.
 Training resumed in the same run folder from `latest.zip` (23,861 steps) until 17:10 UTC, without
 the supervisor's built-in final evaluation: a fresh supervisor would lose the gate history and
 could pick the wrong candidate. The final real comparison is run explicitly instead.
+| 5 | 31,285 | 0.383 | 0.157 | improved (resumed supervisor) |
+| 6 | ~38,000 | 0.261 | 0.515 | stale 1 |
+| 7 | ~46,000 | 0.231 | 0.519 | stale 2 |
+
+Seven-check means: candidate 0.293, v7 0.318 — a tie in frozen practice. But sampled training
+produced **3 practice life-wins** (episodes 32, 141, 187 at 7.5k, 33.0k and 44.8k steps; 227
+episodes), against 0 in v19 (106 episodes) and 1 in v18 (~200). v20 ended at 54,905 steps;
+save restored and verified.
+
+Policies kept: check-3 `v20_check3_candidate.zip` (`ecc9522c…`), check-5
+`v20_check5_candidate.zip` (`3b12a628…`, KL 0.090 from v7, 23% argmax flips), final
+`v20_final.zip` (`f23459c2…`), all under `runs/genichiro_20261216/`.
+
+## 8. Final real comparison (sampled, seed 20261028, read-only combat, no assistance)
+
+`runs/genichiro_20261216/v20_final_real_eval`, 3 alternating fights per policy:
+
+| Policy | Boss HP damage per fight | Mean | Peak posture mean | Hits | Combat s |
+|--------|--------------------------|-----:|------------------:|-----:|---------:|
+| v7 | 20%, 10%, 5% | 11.7% | 15.2% | 3.3 | 21.8 |
+| v20 check-5 (31k) | 25%, 15%, 15% | 18.4% | 23.0% | 3.3 | 29.7 |
+| v20 final (54.9k) | 10%, 5%, **99.9%** | 38.3% | 39.4% | 4.0 | 34.3 |
+
+**Attempt 9 (v20 final): real first deathblow.** Posture broken at 43.3 s (HP 958 → 1), boss rose
+for his second life at 45.5 s (HP 1 → 1598); evaluator evidence phase 2, `deathblow_inputs: 0`,
+no guard or deathblow assistance, `deterministic: false`. Video-checked: the 42.5 s frame shows two
+deathblow markers, 44.5 s shows the Wolf's deathblow thrust, 46 s shows one marker left
+(`attempt_09/fight.mp4`, clip `deathblow_clip.mp4`). The Wolf then lost in phase 2: not a full win.
+
+## Verdict
+
+- Deflect-hold: no effect in real fights (n = 9 vs 7). Kept as an off-by-default option.
+- Deterministic fine-tuning (v19): worse than its seed in 4/4 gate checks; stopped.
+- Sampled-policy training and evaluation (v20): frozen practice gate tied with v7, but 3 practice
+  life-wins during training and one real, video-verified first deathblow in 3 sampled real fights,
+  where v7 sampled dealt at most 20% HP. N = 3 per policy is far too small to call v20 better than
+  v7 — v7 deterministic also landed 1 first deathblow in 3 real attempts on Oct 24 — but it is the
+  first first-life success since then and the first ever from a fine-tuned policy.
+- Next: more sampled real fights of `v20_final.zip` vs v7 (both sampled and greedy) to estimate
+  the first-life rate; continue sampled-mode training from `v20_final.zip`.
