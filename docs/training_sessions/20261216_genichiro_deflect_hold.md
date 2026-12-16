@@ -205,3 +205,12 @@ any policy tested today (v7 deterministic 17.8% over 9 fights, v7 sampled 11.7% 
 Next: train from `v20_final.zip` with two-life practice but a longer budget (one 2-hour block gave
 a single life-1 take), or curriculum first on the life-1 break rate in sampled mode; measure in
 real fights the rate of reaching life 2 and the damage dealt in life 2.
+
+## 10. Evening extension (until 6 PM Eastern): v22, one-life sampled practice
+
+The second life was reached in only 1 of 105 v21 practice episodes, so two-life practice gave
+almost no learning signal there. The bottleneck is the first-life (posture-break) rate, which was
+also where sampled-mode training showed real gains (v20). v22 (`ppo_genichiro_stochastic_v22`)
+continues from `v20_final.zip` with the v20 settings (`--practice-lives 1`, 90 s episodes, 60 s
+gate checks, gate parent `v20_final.zip`) until 22:20 UTC, then a sampled real comparison against
+v20_final scored on boss damage and how often Genichiro's second life is reached.
