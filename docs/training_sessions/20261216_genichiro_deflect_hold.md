@@ -181,3 +181,27 @@ break the boss refills and the episode continues on the Wolf's remaining HP (los
 so a practice win needs both lives. Episode cap raised 90 → 180 s, gate checks 60 → 90 s; parent
 for the gate is `v20_final.zip`. Training until 20:10 UTC, then a sampled real comparison of v21
 against v20_final, finished before 21:00 UTC.
+
+### v21 result: two-life practice did not improve on v20_final
+
+25,694 collected steps, 105 practice episodes (all losses; 0 two-life practice wins). One episode
+(102, at 24.9k steps) took the first practice life and continued into the second for 62.8 s before
+the loss cutoff. Gate (sampled, 90 s): candidate vs v20_final 0.235/0.066 (improved), 0.083/0.235,
+0.163/0.650 — mean 0.16 vs 0.32. Save restored and verified. Final policy
+`runs/genichiro_20261216/v21_final.zip` (`3eac46ec…`).
+
+Real comparison (`runs/genichiro_20261216/v21_real_eval`, sampled seed 20261028, 4 alternating fights
+each, no assistance), pooled with v20_final's 3 earlier sampled fights:
+
+| Policy | Fights | Boss HP damage per fight | Mean | Peak posture | Reached life 2 |
+|--------|------:|--------------------------|-----:|-------------:|---------------:|
+| v20_final | 7 | 30, 35, 20, 40, 10, 5, 100% | 34.3% | 39.3% | 1 / 7 |
+| v21_final | 4 | 15, 15, 25, 20% | 18.8% | 26.6% | 0 / 4 |
+
+No fight today got near the second deathblow. **Best policy at the end of the day:
+`v20_final.zip`** — 1 first-life deathblow in 7 sampled real fights and the highest mean damage of
+any policy tested today (v7 deterministic 17.8% over 9 fights, v7 sampled 11.7% over 3).
+
+Next: train from `v20_final.zip` with two-life practice but a longer budget (one 2-hour block gave
+a single life-1 take), or curriculum first on the life-1 break rate in sampled mode; measure in
+real fights the rate of reaching life 2 and the damage dealt in life 2.
