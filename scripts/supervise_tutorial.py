@@ -52,6 +52,19 @@ def metrics(folder):
                 first_life_episodes=sum(r[8] in ('1','2') for r in rows),checkpoint_steps=steps)
 
 
+def replace_state(temp,target,attempts=20,delay=.25):
+    """Atomically swap in a new state file; retry while another reader holds it open.
+
+    On Windows a rename over a file fails with PermissionError while any process has it
+    open (e.g. a monitor reading supervisor.json). That once ended a training session.
+    """
+    for attempt in range(attempts):
+        try:
+            temp.replace(target);return True
+        except PermissionError:
+            if attempt==attempts-1:raise
+            time.sleep(delay)
+
 def evaluation_candidate(folder,state,evaluate_latest=False):
     if evaluate_latest:return str(folder/'latest.zip')
     selected=state.get('evaluation_candidate')
@@ -424,7 +437,7 @@ def main():
                     post('Trainer watchdog: no progress for 5 minutes; restarting from saved state.')
                     kill_tree(pid);pid=None
             state.update(pid=pid,remaining_seconds=max(0,deadline-time.time()),**metrics(folder))
-            temp=state_file.with_suffix('.tmp');temp.write_text(json.dumps(state,indent=2));temp.replace(state_file)
+            temp=state_file.with_suffix('.tmp');temp.write_text(json.dumps(state,indent=2));replace_state(temp,state_file)
             if time.time()>=next_report:
                 try:write_report(folder,state)
                 except Exception as exc:print(f'[supervisor] hourly report commit failed: {exc}',flush=True)
