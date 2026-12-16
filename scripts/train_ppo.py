@@ -317,6 +317,7 @@ def main() -> None:
     ap.add_argument('--optimizer-pause',choices=('menu','process'),default=None)
     ap.add_argument('--history-length',type=int,choices=range(1,17),default=1)
     ap.add_argument('--grab-feature',action='store_true',help='Add the verified tutorial 4100 grab/clinch indicator')
+    ap.add_argument('--deflect-hold',action='store_true',help='Deflect = fresh guard press that stays held (no 60 ms tap release)')
     ap.add_argument('--prior-data',type=Path,help='Soft policy probabilities on recorded non-grab contexts')
     args = ap.parse_args()
     if args.history_length > 1 and args.imitation_data:
@@ -338,6 +339,7 @@ def main() -> None:
         env = env_class(target=args.target, max_seconds=args.max_seconds, on_episode_end=tracker.on_episode_end,**tutorial_options)
         from sekirogym.observation_history import configure_history
         configure_history(env,args.history_length,args.grab_feature)
+        env.deflect_hold=args.deflect_hold
         env.episode = len(tracker.rows)
     except Exception:
         recorder.close()
@@ -378,6 +380,9 @@ def main() -> None:
     model.sekiro_grab_feature=args.grab_feature
     model.sekiro_guard_mode=args.guard_mode
     model.sekiro_deathblow_assist=args.guard_support
+    # Keep the hold semantics if the warm-start checkpoint already uses them; never silently drop them.
+    model.sekiro_deflect_hold=bool(args.deflect_hold or getattr(model,'sekiro_deflect_hold',False))
+    env.deflect_hold=model.sekiro_deflect_hold
     (run_dir/'controller_contract.json').write_text(json.dumps(dict(guard_support=args.guard_support,
         history_length=args.history_length,
         grab_feature=args.grab_feature,
@@ -387,6 +392,7 @@ def main() -> None:
         optimizer_pause=args.optimizer_pause or ('process' if args.guard_support else 'menu'),
         practice_reset_pause=args.optimizer_pause or ('process' if args.guard_support else 'menu'),
         deathblow_assist_in_real_evaluation=args.guard_support,
+        deflect_hold=model.sekiro_deflect_hold,
         label='hybrid scripted defense assistance' if args.guard_support else 'learned policy'),indent=2))
     hooks = Hooks(env, tracker, run_dir, time.time() + args.hours * 3600, imitation_data=args.imitation_data,prior_data=args.prior_data)
     try:

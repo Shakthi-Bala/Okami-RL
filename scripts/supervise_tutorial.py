@@ -259,6 +259,7 @@ def main():
     ap.add_argument('--history-length',type=int,choices=range(1,17),default=1)
     ap.add_argument('--optimizer-pause',choices=('menu','process'),default=None)
     ap.add_argument('--grab-feature',action='store_true')
+    ap.add_argument('--deflect-hold',action='store_true')
     ap.add_argument('--prior-data',type=Path)
     ap.add_argument('--eval-reserve-minutes',type=float,
                     help='Explicit final-evaluation reserve, at least 25 minutes')
@@ -313,6 +314,7 @@ def main():
     state['history_length']=args.history_length
     state['optimizer_pause']=args.optimizer_pause
     state['grab_feature']=args.grab_feature
+    state['deflect_hold']=args.deflect_hold
     state['prior_data']=str(args.prior_data) if args.prior_data else None
     state_file=folder/'supervisor.json'
     stop=folder/'STOP';pid=args.adopt_pid;failures=0
@@ -403,6 +405,7 @@ def main():
                 command.extend(['--history-length',str(args.history_length)])
                 if args.optimizer_pause:command.extend(['--optimizer-pause',args.optimizer_pause])
                 if args.grab_feature:command.append('--grab-feature')
+                if args.deflect_hold:command.append('--deflect-hold')
                 if args.prior_data:command.extend(['--prior-data',str(args.prior_data)])
                 if args.guard_support:command.extend(['--guard-support','--guard-mode',args.guard_mode])
                 if args.imitation_data:command.extend(['--imitation-data',str(args.imitation_data)])

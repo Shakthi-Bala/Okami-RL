@@ -323,10 +323,18 @@ class SoldierEnv(gym.Env):
         others = self._nearby_others(me) if me else []
         return me, tg, locked, others
 
+    # Controller contract option (persisted on models as sekiro_deflect_hold). False keeps the original
+    # 60 ms deflect tap. True makes "deflect" a fresh guard press that stays held: a well-timed press still
+    # deflects (Sekiro registers the deflect on the press), but a mistimed one becomes an ordinary block
+    # instead of leaving Wolf unguarded. Across 46 recorded real Genichiro fights, 87 of 162 hits landed
+    # right after a deflect tap released guard, and only 8 landed through a held guard (2026-12-16 audit).
+    deflect_hold = False
+
     def _apply(self, a: int) -> None:
         name = ACTIONS[a]
         pad = self.pad
-        if name != "guard":
+        holding = name == "guard" or (name == "deflect" and self.deflect_hold)
+        if not holding:
             pad.release("guard")
         if name in STICK:
             pad.move(*STICK[name])
@@ -335,7 +343,14 @@ class SoldierEnv(gym.Env):
         if name == "attack":
             pad.tap("attack")
         elif name == "deflect":
-            pad.tap("guard", 0.06)
+            if not self.deflect_hold:
+                pad.tap("guard", 0.06)
+            elif ACTIONS[getattr(self, "last_action", 0)] != "deflect":
+                # New deflect attempt: re-press (one-frame release if guard was already held), then hold.
+                # Consecutive deflect choices keep holding instead of spamming presses.
+                pad.release("guard")
+                time.sleep(0.02)
+                pad.press("guard")
         elif name == "guard":
             pad.press("guard")
         elif name == "dodge":
