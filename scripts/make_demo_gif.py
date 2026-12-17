@@ -59,8 +59,11 @@ def hud(img, s):
 
 
 def main():
+    if len(sys.argv) < 5 or sys.argv[1] in ("-h", "--help"):
+        sys.exit(f"usage: python {Path(__file__).name} RECORDING START_S END_S OUT.gif [WIDTH]")
     rec, t0, t1, out = Path(sys.argv[1]), float(sys.argv[2]), float(sys.argv[3]), Path(sys.argv[4])
-    meta = pickle.load(open(rec.with_suffix(".pkl"), "rb"))
+    with open(rec.with_suffix(".pkl"), "rb") as f:
+        meta = pickle.load(f)
     fps, states = meta["fps"], meta["states"]
     cap = cv2.VideoCapture(str(rec.with_suffix(".mp4")))
     out.parent.mkdir(parents=True, exist_ok=True)

@@ -36,7 +36,6 @@ def main() -> None:
 
     model = PPO.load(ROOT / "runs" / args.run / "latest.zip", device="cpu")
     env = SoldierEnv(target=args.target, max_seconds=args.fight_seconds)
-    g = env.game
     cap = subprocess.Popen([sys.executable, "-u", str(ROOT / "scripts" / "capture_video.py"),
                             str(out.with_suffix(".mp4")), str(stop), "30"], cwd=ROOT)
     states, events = [], []

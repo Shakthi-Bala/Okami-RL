@@ -4,7 +4,6 @@ from dataclasses import asdict
 import json
 import math
 from pathlib import Path
-import subprocess
 import sys
 import time
 

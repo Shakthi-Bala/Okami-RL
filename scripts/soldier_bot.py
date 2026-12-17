@@ -8,7 +8,7 @@ Physical controller must be unplugged (see docs/input.md). Run from the repo roo
 import ctypes, pickle, struct, sys, time
 from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from sekirogym.game.memory import *  # noqa
+from sekirogym.game.memory import CHR_SET, CHR_SET_BYTES, ENEMY_INS_VTABLE, MODULE_BAG, SekiroMemory
 from sekirogym.input import Gamepad
 
 SPOT = (-197.6, -46.0, 275.5)        # a position the human stood on, next to the soldier group

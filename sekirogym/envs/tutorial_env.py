@@ -9,7 +9,6 @@ import os
 import ctypes
 import dataclasses
 import json
-import shutil
 import subprocess
 import sys
 import threading
@@ -327,7 +326,7 @@ class TutorialGenichiroEnv(SoldierEnv):
         deadline=time.monotonic()+240
         diagnostic_after=time.monotonic()+45
         diagnostic_saved=False
-        last_menu=last_lock=last_skip=last_status=0.
+        last_menu=last_lock=last_status=0.
         teleported=False
         aligned=False
         while time.monotonic()<deadline:
