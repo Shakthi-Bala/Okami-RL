@@ -30,11 +30,10 @@ def adaptation(rejections, learning_rate, entropy):
 
 
 def performance_check(candidate, parent, history, *, patience=3):
-    """Bound a losing plateau; small practice samples never establish real wins.
+    """Stop a training plateau after `patience` checks without improvement.
 
-    Compare the parent in the same benchmark and retain a high-water mark across
-    checks. Survival and engagement alone cannot reset the stagnation counter.
-    Inconclusive checks leave history untouched.
+    Compares against the parent measured in the same benchmark and keeps a
+    high-water mark across checks. Inconclusive checks leave history unchanged.
     """
     history=dict(history)
     if candidate['status']=='inconclusive' or parent['status']=='inconclusive':

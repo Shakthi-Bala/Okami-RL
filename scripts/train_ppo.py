@@ -218,8 +218,7 @@ class Hooks(BaseCallback):
             self.tracker.rec._ensure_alive()
             restart_capture=getattr(self.tracker.rec,'restart',None)
             if callable(restart_capture):
-                # Fullscreen launch can leave an alive capture child with no
-                # frames. Refresh it once the game is playable, off the control loop.
+                # A fullscreen launch can leave the capture process without frames; restart it once playable.
                 threading.Thread(target=restart_capture,daemon=True).start()
             print("[train] LIVE policy steps are running", flush=True)
             threading.Thread(target=safe_notify, args=(
@@ -245,8 +244,7 @@ class Hooks(BaseCallback):
             safe_notify('Menu pause failed. The game was closed and the verified checkpoint restored. '
                         'PPO will update from the completed combat rollout, then rebuild the next episode.')
         if self.pending_milestone:
-            # The behavior policy is still unchanged here. Save before PPO's
-            # update, with the game paused, so later updates cannot erase it.
+            # Save before the PPO update, while the game is paused.
             evidence = dict(self.pending_milestone, policy_timesteps=self.num_timesteps,
                             practice_only=True, full_victory_verified=False)
             checkpoint = self.dir / 'milestones' / f"life_{evidence['lives_taken']}_step_{self.num_timesteps}.zip"
@@ -269,8 +267,7 @@ class Hooks(BaseCallback):
                 print(f'[train] soft policy-prior check: {record}',flush=True)
             if self.imitation_data is not None:
                 from sekirogym.imitation import rehearse
-                # PPO has consumed the previous rollout. Update only now, with
-                # simulation paused/closed, before collecting the next rollout.
+                # Update only after the rollout is consumed, with the game paused.
                 rehearsal=rehearse(self.model,*self.imitation_data,learning_rate=1e-5,
                                    steps=4,seed=self.num_timesteps)
                 rehearsal['timesteps']=self.num_timesteps
@@ -283,8 +280,7 @@ class Hooks(BaseCallback):
                 output.write(json.dumps(record, allow_nan=False) + '\n')
             print(f"[train] PPO update complete; checkpoint saved at {self.num_timesteps} steps", flush=True)
         if self.pending_control_recovery:
-            # Reset the vector wrapper too, so its Monitor state and the
-            # learner's next observation/episode boundary stay synchronized.
+            # Reset the vector wrapper too so episode boundaries stay in sync.
             self.model._last_obs=self.training_env.reset()
             self.model._last_episode_starts=np.ones(self.training_env.num_envs,dtype=bool)
             self.pending_control_recovery=False
@@ -380,7 +376,7 @@ def main() -> None:
     model.sekiro_grab_feature=args.grab_feature
     model.sekiro_guard_mode=args.guard_mode
     model.sekiro_deathblow_assist=args.guard_support
-    # Keep the hold semantics if the warm-start checkpoint already uses them; never silently drop them.
+    # Keep deflect-hold if the warm-start model already uses it.
     model.sekiro_deflect_hold=bool(args.deflect_hold or getattr(model,'sekiro_deflect_hold',False))
     env.deflect_hold=model.sekiro_deflect_hold
     (run_dir/'controller_contract.json').write_text(json.dumps(dict(guard_support=args.guard_support,

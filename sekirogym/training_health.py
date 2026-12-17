@@ -15,7 +15,7 @@ def optimization_record(values, timesteps):
 
 
 def practice_milestone(info, previous_lives, configured_lives):
-    """Return new simulated-life evidence, never infer it from return or survival."""
+    """Return the number of newly taken simulated lives (from lives_taken only)."""
     lives = info.get('lives_taken', 0)
     if (info.get('practice_only') is not True or 'result' not in info
             or not isinstance(lives, int) or isinstance(lives, bool)

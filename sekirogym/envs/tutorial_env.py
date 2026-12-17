@@ -26,10 +26,19 @@ BOSS_HANDLE=0x1000C032
 CALIBRATION=ROOT/'runs/genichiro_setup/arena.json'
 CHECKPOINT=ROOT/'saves/20261019_125351Z_genichiro_tutorial_pre_fight/S0000.sl2'
 CHECKPOINT_HASH='d6f2a39fa81972d1350551fbc7b23a8017d438b513fd5301171616086a6b3cce'
-# Default Steam location; set SEKIRO_EXE for a different Steam library.
-GAME_EXE=Path(os.environ.get('SEKIRO_EXE','C:/Program Files (x86)/Steam/steamapps/common/Sekiro/sekiro.exe'))
-# The same known ground point used to enter the restored encounter. It keeps
-# actors farther apart than the six-unit movement probe during terminal menus.
+def _default_game_exe():
+    if os.environ.get('SEKIRO_EXE'):return Path(os.environ['SEKIRO_EXE'])
+    try:
+        import winreg
+        with winreg.OpenKey(winreg.HKEY_CURRENT_USER,r'Software\Valve\Steam') as key:
+            steam=Path(winreg.QueryValueEx(key,'SteamPath')[0])
+    except OSError:
+        steam=Path(os.environ.get('PROGRAMFILES(X86)',''))/'Steam'
+    return steam/'steamapps/common/Sekiro/sekiro.exe'
+
+
+GAME_EXE=_default_game_exe()
+# Known ground point at the encounter entrance, used for safe repositioning.
 PREPARATION_ENTRANCE=(-372.168,-46.284,184.530)
 
 def restore_checkpoint():
@@ -37,12 +46,12 @@ def restore_checkpoint():
     if hashlib.sha256(data).hexdigest()!=CHECKPOINT_HASH:
         raise RuntimeError('Checkpoint verification failed; refusing to restore')
     if find_pid():
-        subprocess.run(['C:/Windows/System32/taskkill.exe','/IM','sekiro.exe','/F'],
+        subprocess.run(['taskkill','/IM','sekiro.exe','/F'],
                        stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL,check=False)
         until=time.monotonic()+10
         while find_pid() and time.monotonic()<until: time.sleep(.1)
         if find_pid(): raise RuntimeError('Sekiro did not close; save not overwritten')
-    candidates=list((Path.home()/'AppData/Roaming/Sekiro').glob('*/S0000.sl2'))
+    candidates=list((Path(os.environ['APPDATA'])/'Sekiro').glob('*/S0000.sl2'))
     if len(candidates)!=1: raise RuntimeError('Expected one live save profile; refusing ambiguous restore')
     live_save=candidates[0]
     current=live_save.read_bytes()
@@ -168,17 +177,12 @@ class TutorialGenichiroEnv(SoldierEnv):
             self.pad.release_all()
             raise RuntimeError('Sekiro could not obtain foreground; no menu input sent')
         reading=self._menu_read(after=time.monotonic())
-        # A grab/knockdown can reject the menu for several seconds even though
-        # movement was previously verified. Keep the retry bounded, and still
-        # require the actual visible menu before returning.
+        # A grab or knockdown can block the menu for a few seconds, so retry (bounded).
         for attempt in range(8 if paused else 3):
             self._sync_pause_clock(reading.paused)
             if reading.paused==paused:return
             self.pad.release_all()
-            # Explicit release avoids a delayed Timer leaving Start held while
-            # another thread is optimizing or replacing controller state.
-            # Give Start a released interval and a longer pulse: short 80 ms
-            # presses were intermittently missed during the live control gate.
+            # Release Start explicitly and use a longer press; short taps were sometimes missed.
             time.sleep(.1)
             self.pad.press('start');time.sleep(.25);self.pad.release('start')
             sent=time.monotonic()
@@ -211,8 +215,7 @@ class TutorialGenichiroEnv(SoldierEnv):
             now=time.perf_counter()
             if paused:self._pause_clock=now
             elif getattr(self,'_pause_clock',None) is not None:
-                # Optimization pauses the simulation. The observed boss-move
-                # age must not grow by the learner's wall-clock pause.
+                # Don't count optimizer pause time toward the boss move age.
                 duration=max(0.,now-self._pause_clock)
                 for track in (getattr(self,'t_track',None),getattr(self,'o_track',None)):
                     if track is not None:track.since+=duration
@@ -234,8 +237,7 @@ class TutorialGenichiroEnv(SoldierEnv):
         return self.menu_monitor.read(**kwargs)
 
     def verify_playable(self):
-        # A boss hit can briefly stagger Wolf despite preparation HP refills.
-        # Retry the same measured challenge; never accept a missing response.
+        # A boss hit can stagger Wolf; retry rather than accept no response.
         for attempt in range(3):
             try:
                 proof=self._probe_opposite_inputs()
@@ -246,8 +248,7 @@ class TutorialGenichiroEnv(SoldierEnv):
                 self.pad.move(0,0);self.pad.press('guard');time.sleep(.4)
 
     def verify_interactive_session(self):
-        # Do not teleport/probe Wolf while the intro can still be moving him.
-        # A visually confirmed menu proves Start is accepted by playable UI.
+        # Wait for the intro to finish before moving Wolf.
         self._pause(True)
         self._pause(False)
         proof=self.verify_playable()
@@ -263,14 +264,13 @@ class TutorialGenichiroEnv(SoldierEnv):
         points=[]
         origin=self.game.read_player()
         if not origin:raise RuntimeError('Player unavailable during input verification')
-        # Keep the boss out of sword range while testing input delivery. Both
-        # teleports are preparation-only, and the caller's position is restored.
+        # Keep the boss out of sword range while testing input.
         dx,dz=self.start[0]-self.home[0],self.start[2]-self.home[2]
         distance=max((dx*dx+dz*dz)**.5,.01)
         self.game.set_position(self.target_ins,*self.home)
         self.game.set_player_position(self.home[0]+6*dx/distance,self.home[1]+.15,
                                       self.home[2]+6*dz/distance)
-        time.sleep(.6)  # Let physics settle after the preparation teleport.
+        time.sleep(.6)  # let physics settle
         try:
             me=self.game.read_player()
             if not me:raise RuntimeError('Player unavailable during input verification')
@@ -343,12 +343,10 @@ class TutorialGenichiroEnv(SoldierEnv):
                 if not diagnostic_saved and now>diagnostic_after:
                     self._save_setup_diagnostic('waiting_for_player');diagnostic_saved=True
                 if focused and now-last_menu>2:
-                    # Loading/title screens may update slowly. A three-frame
-                    # combat tap can be missed by their confirmation dialog.
+                    # Loading screens can miss a short tap.
                     self.pad.tap('jump',hold_s=.25); last_menu=now
                 time.sleep(.1); continue
             if me.dead: raise RuntimeError('Died while preparing the restored tutorial')
-            # Preparation protection runs continuously; no max-HP experiment.
             self.game.set_hp_posture(self.game.player_ins(),me.hp_max,me.posture_max)
             if self.guardian is None:
                 boss_ins=self.game.find_chr(BOSS_HANDLE)
@@ -369,15 +367,13 @@ class TutorialGenichiroEnv(SoldierEnv):
             if now-last_status>5:
                 print(f'[tutorial] setup x={me.x:.1f} action={me.action_id} boss={boss.action_id if boss else None} lock={self.game.target_handle()}',flush=True)
                 last_status=now
-            # Player action IDs are request slots, not reliable cutscene flags.
-            # Let the intro finish. Ground displacement and a correct boss lock-on
-            # prove that playable combat has begun; never toggle Start speculatively.
+            # Combat has started once Wolf can move and the boss is locked on.
             if boss and boss.hp_max==1598 and boss.posture_max==660:
                 if self.game.target_handle()==BOSS_HANDLE:
                     self.target_ins=self.game.find_chr(BOSS_HANDLE)
                     self.combat_ready=True
                     self.menu_paused=False
-                    # Start well within lock range rather than on its outer edge.
+                    # Start well inside lock-on range.
                     dx,dz=me.x-boss.x,me.z-boss.z
                     distance=max((dx*dx+dz*dz)**.5,1.)
                     self.start=(boss.x+4*dx/distance,boss.y+.15,boss.z+4*dz/distance)
@@ -441,9 +437,7 @@ class TutorialGenichiroEnv(SoldierEnv):
             raise RuntimeError('Terminal pause preparation requires protection')
         me,boss,*_=self._read()
         if not me or me.dead or me.x>0 or not boss:return False
-        # Terminal reward and observation were already captured. The six-unit
-        # probe position still let dash/combo attacks reach Wolf while Start was
-        # rejected. Reuse the known encounter entrance, not an untested point.
+        # Move Wolf to the known entrance so attacks can't reach him during the menu.
         if not all((self.game.set_position(self.target_ins,*self.home),
                     self.game.set_player_position(*PREPARATION_ENTRANCE))):
             raise RuntimeError('Terminal pause preparation position write failed')
@@ -467,8 +461,7 @@ class TutorialGenichiroEnv(SoldierEnv):
     def _pause_completed_episode(self):
         if not self.guardian or not self.guardian.protected:
             raise RuntimeError('Completed episode pause requires protection')
-        # Let a terminal hit-stun finish safely before freezing animation.
-        # Freezing immediately can carry that stagger into the next movement probe.
+        # Let hit-stun finish before freezing the game.
         if self.reward_mode=='engagement':self._prepare_terminal_pause()
         if getattr(self,'optimizer_pause','menu')=='process':self.pause(reason='terminal')
         else:self._pause(True)
@@ -480,7 +473,7 @@ class TutorialGenichiroEnv(SoldierEnv):
         elif getattr(self,'optimizer_pause','menu')!='process':self._resume_optimizer()
         self.guardian.protected=True
         self._pause_preparation()
-        # A death/stale actor always uses the verified file checkpoint, never a fake revive.
+        # A dead or stale actor is recovered by restoring the save file.
         me=self.game.read_player(); boss=self.game.read_chr_by_handle(BOSS_HANDLE)
         if not me or me.dead or not boss or me.x>0:
             self.need_restart=True
@@ -496,8 +489,7 @@ class TutorialGenichiroEnv(SoldierEnv):
                     self.game.set_player_position(*self.start),self.game.set_position(self.target_ins,*self.home))):
             raise RuntimeError('Tutorial reset write failed')
         self._resume_preparation(); self.pad.press('guard'); time.sleep(.15)
-        # A teleport can drop lock-on or leave the camera facing away. Reacquire
-        # under preparation protection instead of treating one missed R3 as a crash.
+        # A teleport can drop lock-on; reacquire it under protection.
         until=time.monotonic()+12
         while self.game.target_handle()!=BOSS_HANDLE and time.monotonic()<until:
             if self.stop_file.exists(): raise RuntimeError('Stop requested during reset')
@@ -508,8 +500,7 @@ class TutorialGenichiroEnv(SoldierEnv):
                 break
             if self.game.target_handle() is not None:
                 self.pad.tap('lock_on'); time.sleep(.2)
-            # Recheck the live boss after physics has resumed. Place Wolf on the
-            # side toward the measured arena centre if a reset dropped lock-on.
+            # If lock-on dropped, place Wolf on the arena-centre side of the boss.
             dx,dz=self.home[0]-boss.x,self.home[2]-boss.z
             distance=(dx*dx+dz*dz)**.5
             if distance<1:
@@ -525,8 +516,7 @@ class TutorialGenichiroEnv(SoldierEnv):
             self.need_restart=True
             raise RuntimeError(f'Reset lock-on verification failed: player={cur[0]}, boss={cur[1]}, target={self.game.target_handle()}')
         input_proof=self.verify_playable()
-        # The probe is preparation, outside the learned episode. Restore its
-        # displacement/stats and capture a fresh initial observation.
+        # Undo the input probe and take a fresh first observation.
         self.game.set_player_position(*self.start)
         self.game.set_hp_posture(self.game.player_ins(),me.hp_max,me.posture_max)
         self.game.set_hp_posture(self.target_ins,boss.hp_max,boss.posture_max)
@@ -561,8 +551,7 @@ class TutorialGenichiroEnv(SoldierEnv):
         requested_action=int(action)
         if not self.guardian.thread.is_alive(): raise RuntimeError('Tutorial monitor stopped')
         if self.menu_paused:
-            # Retain the previous combat sample: damage while the game accepts
-            # the menu transition must still contribute to the next reward.
+            # Keep damage taken during the menu transition for the next reward.
             self._pause(False); self.t_next=time.perf_counter()+self.dt
         self.assert_playing()
         command_time=time.perf_counter()
@@ -589,8 +578,7 @@ class TutorialGenichiroEnv(SoldierEnv):
         outcome=self.guardian.outcome
         terminal_player=getattr(self.guardian,'terminal_player',None)
         if outcome=='loss' and terminal_player is not None:
-            # The 5 ms guardian may already have refilled HP for safety. Use
-            # the actual threshold-crossing sample for terminal reward/obs.
+            # The guardian may already have refilled HP; use the sample that crossed the threshold.
             me=terminal_player
             cur=(me,*cur[1:])
         info=dict(target=BOSS_HANDLE,late_s=late,practice_only=True)
@@ -655,8 +643,7 @@ class TutorialGenichiroEnv(SoldierEnv):
         self.ep_return+=reward
         self.prev=cur
         if term or trunc:
-            # Freeze all observation features, including move age, before any
-            # protected repositioning or menu wait can advance their clocks.
+            # Freeze observation clocks before repositioning or waiting on menus.
             observation=self._obs(cur)
             self.guardian.protected=True; self.pad.release_all()
             info.update(result=outcome,episode=self.episode,ep_return=self.ep_return,ep_steps=self.steps,
@@ -668,13 +655,11 @@ class TutorialGenichiroEnv(SoldierEnv):
             info.update(reward_mode=self.reward_mode,reward_audit=self.reward_audit)
             info['guard_overrides']=getattr(self,'guard_overrides',0)
             if self.on_episode_end: self.on_episode_end(info)
-            # Capture policy footage before a potentially long menu wait.
+            # Save footage before a possibly long menu wait.
             try:
                 self._pause_completed_episode()
             except RuntimeError as exc:
-                # The fight transition is valid even if its subsequent menu
-                # request fails. Return it, then let Gym reset from the file
-                # checkpoint without throwing away the learner's rollout.
+                # Return the transition even if the menu fails; reset restores from the save.
                 self.pad.release_all();self.need_restart=True
                 info['control_recovery_required']=True
                 print(f'[tutorial] completed episode requires checkpoint recovery: {exc}',flush=True)
@@ -693,8 +678,7 @@ class TutorialGenichiroEnv(SoldierEnv):
         self.need_restart=True;self.combat_ready=False;self.menu_paused=False
 
     def pause(self,reason='optimizer'):
-        # PPO optimization pauses simulation mid-episode. Keep its accumulated
-        # damage; preparation protection is enabled explicitly by reset().
+        # Keep damage accumulated across an optimizer pause.
         if getattr(self,'optimizer_pause','menu')=='process' and not self.menu_paused:
             if getattr(self,'_process_pause',None):return
             from sekirogym.game.process_pause import ProcessPause
@@ -715,7 +699,7 @@ class TutorialGenichiroEnv(SoldierEnv):
         if pause is None:return
         pause.close()
         duration=max(0.,time.perf_counter()-self._process_pause_started)
-        # The first preparation pause precedes creation of episode clocks.
+        # The first pause happens before the episode clocks exist.
         for track in (getattr(self,'t_track',None),getattr(self,'o_track',None)):
             if track is not None:track.since+=duration
         if getattr(self,'ep_start',None) is not None:self.ep_start+=duration

@@ -23,7 +23,7 @@ def schedule(now,deadline):
 
 def assert_no_controller():
     command="Get-CimInstance Win32_Process -Filter \"Name = 'python3.13.exe'\" -ErrorAction Stop | Select-Object ProcessId,CommandLine | ConvertTo-Json -Compress"
-    result=subprocess.run(['C:/Windows/System32/WindowsPowerShell/v1.0/powershell.exe',
+    result=subprocess.run(['powershell',
                            '-NoProfile','-Command',command],capture_output=True,text=True,check=True)
     rows=json.loads(result.stdout) if result.stdout.strip() else []
     if isinstance(rows,dict):rows=[rows]
@@ -48,15 +48,13 @@ def main():
             assert_no_controller();restore_checkpoint()
             run=ROOT/'runs'/stage['run'];run.mkdir(exist_ok=False)
             source=folder/f"temperature_{stage['temperature']}"/'seed.zip'
-            # Retain demonstrated practice progress if stage one found a life;
-            # otherwise the fallback explores from its independently preserved seed.
+            # Continue from stage one's champion if it took a life; otherwise use the fallback seed.
             champion=ROOT/'runs'/stages[0]['run']/'practice_champion.zip'
             if number==2 and champion.exists():source=champion
             initial=run/'initial_policy.zip';shutil.copy2(source,initial)
             if initial.read_bytes()!=source.read_bytes():raise RuntimeError('Initial checkpoint copy mismatch')
             prior=folder/f"temperature_{stage['temperature']}"/'prior.npz'
-            # A resumed champion retains its temperature; match the corresponding
-            # fixed teacher probabilities rather than changing controller semantics.
+            # A resumed champion keeps its temperature, so use the matching prior.
             if number==2 and source==champion:prior=folder/'temperature_15'/'prior.npz'
             lineage=archive_policy(initial,ROOT/'runs/daily_checkpoints',role='parent',run=run.name,date='2026-11-04')
             (run/'plan_lineage.json').write_text(json.dumps(dict(source=str(source),archive=lineage,prior=str(prior)),indent=2))

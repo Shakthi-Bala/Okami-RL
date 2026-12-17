@@ -1,4 +1,4 @@
-"""Conservative fight evidence; memory observations never certify a full victory."""
+"""Boss life-transition evidence from a real fight. Full wins still need video review."""
 from dataclasses import dataclass
 
 

@@ -23,8 +23,7 @@ class ProcessPauseTests(unittest.TestCase):
                 while not path.exists() and time.monotonic()<deadline:time.sleep(.02)
                 self.assertTrue(path.exists())
                 with self.assertRaisesRegex(RuntimeError,'unexpected executable'):ProcessPause(child.pid)
-                # WindowsApps executable aliases can launch the image under
-                # python.exe rather than sys.executable's python3.13.exe name.
+                # WindowsApps aliases may run the image as python.exe.
                 for name in ('python.exe','python3.13.exe','python3.exe'):
                     try:pause=ProcessPause(child.pid,expected_name=name);break
                     except RuntimeError as exc:

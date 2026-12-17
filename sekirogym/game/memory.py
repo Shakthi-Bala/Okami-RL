@@ -255,9 +255,8 @@ class SekiroMemory:
             if header and header[0] in (ENEMY_INS_VTABLE, PLAYER_INS_VTABLE) and header[1] == handle:
                 self._chr_cache[handle] = chr_ins
                 return chr_ins
-        # Pause-menu allocations can leave the short legacy character block incomplete.
-        # Cold lookup fallback: inspect readable private memory near the live player,
-        # matching both the character vtable and handle, then validate the stats module.
+        # The pause menu can leave the character block incomplete; fall back to scanning memory
+        # near the player for a matching vtable and handle.
         player = self.player_ins()
         if not player:
             return None

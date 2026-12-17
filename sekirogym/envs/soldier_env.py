@@ -27,23 +27,21 @@ STICK = {"forward": (0.0, 1.0), "back": (0.0, -1.0), "left": (-1.0, 0.0), "right
 ACTION_VOCAB = (3000, 3001, 3010, 3012, 3100, 8010, 8300, 8400, 8500, 8501, 8700, 8701,
                 405001, 405002, 405003, 405010, 40000, 710, 12000, 12100, 14500, 0, -1)
 
-# Recorded opening Genichiro attacks; retain the original 23-slot input size.
+# Opening Genichiro attack IDs (input size stays at 23).
 GENICHIRO_ACTION_VOCAB = (3022,3003,3037,3025,3045,3007,3005,3006,3030,3062,3016,3020,
                          3092,3071,3068,3000,3050,3076,3004,3065,3002,3055,3028)
 
-ANCHOR = (-197.6, -46.0, 275.5)   # ground the human stood on; the player is placed on this side of the target
+ANCHOR = (-197.6, -46.0, 275.5)   # known ground point; the player starts on this side of the target
 Y_FLOOR = -53.0
 # opponent presets: allowed max HP, zone centre (x, y, z), leash radius
 TARGETS = {
     "soldier": {"hp_max": (195,), "zone": ANCHOR, "leash": 25.0},
     "heavy": {"hp_max": (313,), "zone": ANCHOR, "leash": 25.0},
     "soldiers": {"hp_max": (195, 313), "zone": ANCHOR, "leash": 25.0},
-    # start: on Yamauchi's platform, 3.5 units north of his spawn; found by scripts/find_arena_start.py (solid ground,
-    # open path). The earlier start below the platform had a wall in between.
+    # start: on Yamauchi's platform, 3.5 units north of his spawn (see scripts/find_arena_start.py).
     "yamauchi": {"hp_max": (1113,), "zone": (-198.9, -40.0, 243.2), "leash": 40.0, "start": (-198.9, -39.7, 239.7),
                  "home": (-198.9, -40.0, 243.2), "isolate": 30.0, "lives": 2},
-    # Measured on the opening/tutorial save; this is NOT rooftop Genichiro.
-    # The dedicated TutorialGenichiroEnv supplies guarded resets and never forces a death/reload.
+    # Opening (tutorial) Genichiro; TutorialGenichiroEnv handles its resets.
     "genichiro_tutorial": {"hp_max": (1598,), "zone": (-394.22, -43.85, 188.36), "leash": 45.0,
                             "start": (-372.168, -46.284, 184.530),
                             "home": (-394.217, -43.847, 188.356), "lives": 1},
@@ -111,7 +109,6 @@ class SoldierEnv(gym.Env):
         self._chr_cache: list[int] = []
         self._chr_scan_t = -1e9
 
-    # ------------------------------------------------------------------ helpers
     def _focus(self) -> bool:
         hwnd = self._user32.FindWindowW(None, "Sekiro")
         if hwnd and self._user32.GetForegroundWindow() != hwnd:
@@ -119,10 +116,7 @@ class SoldierEnv(gym.Env):
             self._user32.SetForegroundWindow(hwnd)
             time.sleep(0.5)
             if self._user32.GetForegroundWindow() != hwnd:
-                # Windows refuses SetForegroundWindow from a background process
-                # unless it recently received input. A synthetic Alt tap counts as
-                # input, so the retry is allowed (verified live 2026-12-16 when the
-                # game sat on the title screen without focus and ignored the pad).
+                # Windows only allows SetForegroundWindow after recent input; a synthetic Alt tap counts.
                 self._user32.keybd_event(0x12, 0, 0, 0)       # VK_MENU down
                 self._user32.keybd_event(0x12, 0, 0x0002, 0)  # VK_MENU up
                 self._user32.SetForegroundWindow(hwnd)
@@ -239,7 +233,6 @@ class SoldierEnv(gym.Env):
         self._wait_in_game()
         time.sleep(1.5)
 
-    # ------------------------------------------------------------------ gym API
     def reset(self, *, seed=None, options=None):
         super().reset(seed=seed)
         self.pad.release_all()
@@ -323,11 +316,8 @@ class SoldierEnv(gym.Env):
         others = self._nearby_others(me) if me else []
         return me, tg, locked, others
 
-    # Controller contract option (persisted on models as sekiro_deflect_hold). False keeps the original
-    # 60 ms deflect tap. True makes "deflect" a fresh guard press that stays held: a well-timed press still
-    # deflects (Sekiro registers the deflect on the press), but a mistimed one becomes an ordinary block
-    # instead of leaving Wolf unguarded. Across 46 recorded real Genichiro fights, 87 of 162 hits landed
-    # right after a deflect tap released guard, and only 8 landed through a held guard (2026-12-16 audit).
+    # If True, deflect presses guard and keeps holding it (the deflect registers on the press), so a
+    # mistimed deflect still blocks. False keeps the original 60 ms tap. Saved on models as sekiro_deflect_hold.
     deflect_hold = False
 
     def _apply(self, a: int) -> None:
@@ -346,8 +336,7 @@ class SoldierEnv(gym.Env):
             if not self.deflect_hold:
                 pad.tap("guard", 0.06)
             elif ACTIONS[getattr(self, "last_action", 0)] != "deflect":
-                # New deflect attempt: re-press (one-frame release if guard was already held), then hold.
-                # Consecutive deflect choices keep holding instead of spamming presses.
+                # New deflect: re-press guard, then hold. Repeated deflects keep holding.
                 pad.release("guard")
                 time.sleep(0.02)
                 pad.press("guard")
