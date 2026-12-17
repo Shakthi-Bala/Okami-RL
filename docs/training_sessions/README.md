@@ -24,7 +24,7 @@ deathblow; there is no full two-life victory yet.
 | Nov 3 | [Six-frame history](20261103_genichiro_history_start.md) → [verdict](20261103_genichiro_history_verdict.md) | No reliable improvement |
 | Nov 4 | [Grab input, exploration, policy prior](20261104_genichiro_threat_start.md) | Practice milestone that did not transfer to real fights |
 | Dec 16 | [Deflect-hold, sampled-policy training](20261216_genichiro_deflect_hold.md) | Deflect-hold: no effect. Sampled-mode training (v20): **real first deathblow**, 1 of 11 sampled fights |
-| Dec 17 | [Long sampled-mode runs (v23, v24)](20261217_genichiro_long_sampled.md) | v23: **2 real first deathblows in 25 fights**; v24 (longer): 0 in 10. Practice gate shown not to predict real fights |
+| Dec 17 | [Long sampled-mode runs (v23, v24)](20261217_genichiro_long_sampled.md) | v23: **3 real first deathblows in 30 fights**; v24 (longer): 0 in 10; v25 (two-life practice): never reached life 2. Practice gate shown not to predict real fights |
 
 **Main lesson so far (Dec 16):** fine-tuning judged on the greedy (argmax) policy degraded it in
 every session, because the starting policy sits near ties between actions and tiny updates flip

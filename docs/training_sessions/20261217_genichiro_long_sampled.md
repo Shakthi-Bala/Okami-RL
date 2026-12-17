@@ -187,3 +187,52 @@ Save restored and verified after both batches (`d6f2a39f…`).
 - Next: the bottleneck is now the second life. Each deathblow left the Wolf with little HP
   (life 2 lasted 40 s and 2 s). Two-life practice from `v23_final.zip`, with the second life
   starting from the Wolf's real remaining HP, is the next experiment.
+
+## Extension (until 5:30 PM Eastern): v25, two-life practice from v23_final
+
+Both of today's real deathblows left the Wolf with little HP for the second life (40 s and 2 s
+survived), so the second life is the bottleneck. v25 (`ppo_genichiro_twolife_v25`) starts from
+`v23_final.zip` with `--practice-lives 2`: after the first posture break the boss refills and the
+episode continues on the Wolf's remaining HP, so a practice win needs both lives. 180 s episodes,
+90 s engagement checks, entropy 0.02, no plateau gate. Compared with v21 (the same idea from
+v20_final on December 16, which reached life 2 once in 105 episodes), the starting policy is
+stronger and the gate cannot roll training back.
+
+Training 19:44–21:40 UTC, then 5 + 5 alternating sampled real fights against `v23_final.zip`
+(`runs/genichiro_20261217/v25_real_eval`, seed 20261051), finishing before 22:30 UTC.
+
+### v25 result: two-life practice never reached the second life
+
+Training 19:44–21:39 UTC: 127 practice episodes, 29,954 steps, **0 episodes reached life 2**, 0 wins.
+Checks (90 s): 3%, 3%, 5% boss HP damage. Save restored and verified (`d6f2a39f…`); final policy
+`runs/genichiro_20261217/v25_final.zip` (`8948a08f…`).
+
+Real comparison (`v25_real_eval`, 5 + 5 alternating, sampled seed 20261051, no assistance):
+
+| Policy | Boss HP damage per fight | Mean | First deathblows |
+|--------|--------------------------|-----:|-----------------:|
+| v23_final | **100**, 10, 15, 25, 10% | 32.0% | **1 / 5** |
+| v25_final | 15, 20, 15, 0, 25% | 15.0% | 0 / 5 |
+
+**Attempt 1 (v23_final): third real first deathblow today.** Boss HP to 1 at 55.7 s, second life
+rising at 58.0 s; evidence phase 2, `deathblow_inputs: 0`, no assistance, `deterministic: false`.
+Video-checked: two red markers at 51.7 and 54.2 s, the Wolf's deathblow with an empty HP bar and one
+grey marker at 56.7 s, full HP bar with one marker at 60.0 s (`v25_real_eval/attempt_01/fight.mp4`,
+clip `deathblow_clip.mp4`). The Wolf lasted 33.6 s in the second life with 0% HP damage and 8% peak
+posture: not a full win. Save restored and verified (`d6f2a39f…`).
+
+## Final standing, December 17
+
+| Policy | Real fights | Mean boss HP damage | First deathblows (video-verified) |
+|--------|------:|-----:|-----:|
+| v20_final (Dec 16) | 26 | 27.3% | 1 |
+| **v23_final** | **30** | **26.7%** | **3** |
+| v24_final | 10 | 22.1% | 0 |
+| v25_final | 5 | 15.0% | 0 |
+
+`runs/genichiro_20261217/v23_final.zip` (`4b86a064…`) is the best policy: 3 first deathblows in
+30 real fights (10%). Genichiro has two lives; 0 full wins. In the three second lives reached, the
+Wolf survived 40.4, 2.2 and 33.6 s and dealt at most 15% HP. Two-life practice from v23 (v25) could
+not create second-life experience: none of 127 episodes reached it, as with v21 (1 of 105). The
+second life needs a training setup that starts there (boss in life 2, the Wolf at a realistic HP)
+rather than waiting for a rare first break.
