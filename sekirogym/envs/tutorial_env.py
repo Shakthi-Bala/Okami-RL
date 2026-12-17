@@ -65,6 +65,14 @@ def restore_checkpoint():
         raise RuntimeError('Restored-save verification failed')
 
 
+
+def opposite_pair(moves,minimum=.08):
+    """Lengths of the first consecutive pair of displacements that point in opposite directions."""
+    for a,b in zip(moves,moves[1:]):
+        la=(a[0]**2+a[1]**2)**.5;lb=(b[0]**2+b[1]**2)**.5
+        if la>minimum and lb>minimum and a[0]*b[0]+a[1]*b[1]<-.3*la*lb:return la,lb
+    return None
+
 class TutorialGuard:
     """Continuous memory monitor. Death triggers recovery rather than unsafe revival."""
     def __init__(self, game, boss_address, lives=1, loss_hp_fraction=.7):
@@ -274,7 +282,9 @@ class TutorialGenichiroEnv(SoldierEnv):
             me=self.game.read_player()
             if not me:raise RuntimeError('Player unavailable during input verification')
             points.append(me)
-            for direction in (1.,-1.):
+            # The first push after teleport/unpause is often swallowed by an animation,
+            # so push right, left, right and accept any consecutive opposite pair.
+            for direction in (1.,-1.,1.):
                 self.assert_playing()
                 self.pad.move(direction,0);time.sleep(.3);self.pad.move(0,0)
                 point=self.game.read_player()
@@ -284,13 +294,11 @@ class TutorialGenichiroEnv(SoldierEnv):
             self.pad.move(0,0)
             self.game.set_player_position(origin.x,origin.y,origin.z)
             self.game.set_position(self.target_ins,*self.home)
-        a=(points[1].x-points[0].x,points[1].z-points[0].z)
-        b=(points[2].x-points[1].x,points[2].z-points[1].z)
-        la=(a[0]**2+a[1]**2)**.5;lb=(b[0]**2+b[1]**2)**.5
-        opposite=la>.08 and lb>.08 and a[0]*b[0]+a[1]*b[1]<-.3*la*lb
-        if not opposite:raise RuntimeError(f'No verified response to opposite stick inputs: {a}, {b}')
+        moves=[(q.x-p.x,q.z-p.z) for p,q in zip(points,points[1:])]
+        pair=opposite_pair(moves)
+        if pair is None:raise RuntimeError(f'No verified response to opposite stick inputs: {moves}')
         self.playable_checks+=1
-        return dict(right_displacement=la,left_displacement=lb,opposite=True)
+        return dict(right_displacement=pair[0],left_displacement=pair[1],opposite=True)
 
     def _save_setup_diagnostic(self,reason):
         folder=self.stop_file.parent/'diagnostics'

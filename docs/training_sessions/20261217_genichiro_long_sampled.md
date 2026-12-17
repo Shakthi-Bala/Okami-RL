@@ -35,3 +35,15 @@ Frozen practice gate (sampled, 60 s, candidate vs `v20_final.zip`):
 One game restart at 08:01 UTC (the stick-response check failed once; recovery relaunched the game
 and training continued). The comtypes `access violation` traceback in `train.err.log` is printed
 during that relaunch by the screen-capture cleanup and is ignored by Python.
+
+### Fix: stick probe rejected working input (commit below)
+
+The trainer exited at 08:50 UTC after two failed reset recoveries. Today's probe failures were far
+above normal: 8 in 39 episodes (v20: 1 in 227, v22: 1 in 63). In nearly every failure the first
+push (right) moved the Wolf about 0 while the second push (left) moved him 0.25–1.05 units: the
+pad works, but the first input after the teleport and unpause is swallowed by an animation. Every
+retry re-teleports, so retries hit the same swallowed first push.
+
+`_probe_opposite_inputs` now pushes right, left, right and accepts any consecutive pair of
+opposite displacements (both > 0.08, as before). Logic in `opposite_pair`, 5 tests using the
+logged values. Applies from the trainer restart after the supervisor's check 2.
