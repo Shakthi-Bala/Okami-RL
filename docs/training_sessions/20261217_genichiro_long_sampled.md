@@ -64,3 +64,6 @@ rather than being bad luck. The tested candidates are archived under
 
 If the second block also plateaus, the remaining time goes to more real fights instead: the
 first-deathblow rate of `v20_final.zip` (1 in 11 so far) is the number that most needs more data.
+
+Practice life-win (first life only) in episode 100 at 25,553 steps (39.2 s), about 8k steps into
+the post-rollback block with entropy 0.02.
