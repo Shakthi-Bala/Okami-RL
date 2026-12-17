@@ -89,5 +89,7 @@ kept as `runs/genichiro_20261217/v23_final.zip` (`4b86a064…`).
 
 ## Real comparison (sampled, seed 20261028, no assistance)
 
-`runs/genichiro_20261217/v23_real_eval`: `v20_final.zip` vs `v23_final.zip`, 15 alternating fights
-each, 180 s, started 11:05 UTC.
+`v20_final.zip` vs `v23_final.zip`, 15 alternating fights each, 180 s, started 10:57 UTC. The
+evaluator allows at most 5 attempts per policy per run, so this is three batches
+(`runs/genichiro_20261217/v23_real_eval_b{1,2,3}`) with sampling seeds 20261028, 20261029 and
+20261030.
