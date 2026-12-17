@@ -93,3 +93,35 @@ kept as `runs/genichiro_20261217/v23_final.zip` (`4b86a064…`).
 evaluator allows at most 5 attempts per policy per run, so this is three batches
 (`runs/genichiro_20261217/v23_real_eval_b{1,2,3}`) with sampling seeds 20261028, 20261029 and
 20261030.
+
+| Policy | Fights | Boss HP damage per fight | Mean | First deathblows |
+|--------|------:|--------------------------|-----:|-----------------:|
+| v20_final | 15 | 5, 15, 20, 35, 15 / 35, 15, 15, 25, 15 / 60, 15, 30, 50, 40% | 26.0% | 0 / 15 |
+| v23_final | 15 | 35, 25, 25, 15, 45 / 20, 5, 20, 10, 30 / 20, 15, **100**, 20, 10% | 26.3% | **1 / 15** |
+
+**Batch 3, attempt 6 (v23_final): real first deathblow.** Boss HP 698 → 1 at 47.9 s, second life
+rising at 50.2 s (HP 1 → 1598, posture refilled); evaluator evidence phase 2, `deathblow_inputs: 0`,
+no guard or deathblow assistance, `deterministic: false`. Video-checked: at 44–46 s two red life
+markers and ~45% HP; 47.3–49 s the Wolf's deathblow thrust; at 52 s one marker grey and the HP bar
+full (`v23_real_eval_b3/attempt_06/fight.mp4`, clip `deathblow_clip.mp4`). The Wolf then lasted
+40.4 s into the second life, dealing 15% HP and 9% peak posture before losing: not a full win.
+Pre-fight save restored after every batch (`d6f2a39f…`).
+
+`summarize_real_fight.py` crashed on a tick with no recorded action; fixed (commit cba581b).
+
+### What this says
+
+- Real fights: v23_final and v20_final are tied on damage (26.3% vs 26.0%), with 1 vs 0 first
+  deathblows in 15 each. `v20_final.zip` pooled with December 16: 1 first deathblow in 26 fights,
+  27.3% mean damage.
+- The practice gate ranked v23 below v20_final in 6/6 checks, but the real fights do not show it.
+  The 60 s frozen-practice check (2 fights) does not predict real-fight performance well enough to
+  stop training on, and it stopped v23 twice.
+
+## v24: continue from v23_final without the plateau gate
+
+`ppo_genichiro_stochastic_v24`: start from `v23_final.zip`, entropy 0.02 (the block that produced
+v23_final), other settings as v23, **without `--performance-gate`**. The engagement checks still run
+and still reject a policy that stops engaging (safety), but a practice plateau no longer rolls
+training back. Training 12:55–17:55 UTC, then a 20-fight sampled real comparison of v24 vs
+v23_final (two 5+5 batches) before 20:00 UTC.
