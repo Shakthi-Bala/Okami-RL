@@ -56,7 +56,7 @@ class TrainingHealthTests(unittest.TestCase):
     def test_rehearsal_occurs_between_rollouts_before_checkpoint_and_recovery(self):
         import numpy as np
         from scripts.train_ppo import Hooks
-        from unittest.mock import Mock,patch
+        from unittest.mock import patch
         events=[]
         with tempfile.TemporaryDirectory() as directory:
             folder=Path(directory)
