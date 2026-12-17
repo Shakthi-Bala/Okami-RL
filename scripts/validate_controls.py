@@ -53,7 +53,7 @@ def main():
             check_time()
             env._pause(True)
             paused=env.menu_monitor.read(after=time.monotonic()).paused
-            # Reproduce the historical bookkeeping disagreement deliberately.
+            # Reproduce the old bookkeeping mismatch on purpose.
             env.menu_paused=False
             env._pause(False)
             clear=not env.menu_monitor.read(after=time.monotonic()).paused
@@ -76,9 +76,8 @@ def main():
             if rec:rec._ensure_alive()
             warmup=[]
             if mode!='attack':
-                # Fresh tutorial AI can wait indefinitely until provoked. Verify
-                # defense against an active opponent, not twenty idle seconds.
-                # These attack samples never count as guard/deflect evidence.
+                # The boss may idle until provoked, so attack first to test defense against an active opponent.
+                # These attack samples don't count as guard or deflect evidence.
                 for warm_tick in range(10):
                     check_time()
                     _,_,ended,timed_out,_=env.step(1)
@@ -86,9 +85,7 @@ def main():
                                        boss=asdict(env.prev[1]) if env.prev[1] else None))
                     if ended or timed_out:raise RuntimeError('Defense setup attack ended the episode; no defensive pass inferred')
                 (args.output/f'trial_{len(report["trials"])+1}_setup.json').write_text(json.dumps(warmup,indent=2))
-                # Setup hits must not leave the measured guard trial already
-                # staggered at reduced HP. Settle under preparation protection,
-                # then start measurement at normal stats with protection off.
+                # Let setup hits settle under protection so the guard trial starts at normal stats.
                 env.guardian.protected=True
                 env.pad.press('guard');time.sleep(.6)
                 setup_player=env.game.read_player()

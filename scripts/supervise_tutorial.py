@@ -35,12 +35,12 @@ def post(message,files=None):
     try:notify(message,files=files)
     except Exception as exc:print(f'[supervisor] Discord: {type(exc).__name__}',flush=True)
 def kill_tree(pid):
-    if alive(pid):subprocess.run(['C:/Windows/System32/taskkill.exe','/PID',str(pid),'/T','/F'],
+    if alive(pid):subprocess.run(['taskkill','/PID',str(pid),'/T','/F'],
                                 stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL)
 def metrics(folder):
     rows=[]
     if (folder/'episodes.csv').exists():
-        # Read complete records even if a worker died before flushing its header.
+        # Tolerate a worker that died before writing its header.
         with (folder/'episodes.csv').open(newline='') as f:
             rows=[r for r in csv.reader(f) if len(r)>=9 and r[0]!='time']
     steps=0
@@ -56,7 +56,7 @@ def replace_state(temp,target,attempts=20,delay=.25):
     """Atomically swap in a new state file; retry while another reader holds it open.
 
     On Windows a rename over a file fails with PermissionError while any process has it
-    open (e.g. a monitor reading supervisor.json). That once ended a training session.
+    open (e.g. a monitor reading supervisor.json).
     """
     for attempt in range(attempts):
         try:
@@ -68,8 +68,7 @@ def replace_state(temp,target,attempts=20,delay=.25):
 def evaluation_candidate(folder,state,evaluate_latest=False):
     if evaluate_latest:return str(folder/'latest.zip')
     selected=state.get('evaluation_candidate')
-    # Once a learned candidate has been tested, a placeholder seed must not
-    # silently become the final opponent following a plateau rollback.
+    # After a rollback, evaluate the last tested candidate, not the seed.
     if selected==state.get('initial_checkpoint') and state.get('last_tested_candidate'):
         return state['last_tested_candidate']
     return selected or state.get('last_tested_candidate') or str(folder/'latest.zip')
@@ -131,7 +130,6 @@ def write_report(folder,state):
     message=f"Update Genichiro results: {m['checkpoint_steps']:,} steps, {m['practice_wins']} practice wins"
     subprocess.run(['git','commit','--only','-m',message,'--',str(relative)],cwd=ROOT,check=True)
     if state.get('push_commits'):
-        # Explicit opt-in; ordinary runs continue to make local commits only.
         try:
             subprocess.run(['git','push','origin','HEAD:main'],cwd=ROOT,check=True,timeout=60)
             state['last_push']='succeeded'
@@ -170,8 +168,7 @@ def policy_gate(folder,state,deadline,stop):
     if result=='promote':shutil.copy2(latest,best)
     elif result=='rollback':
         from stable_baselines3 import PPO
-        # Keep the run's step counter monotone while restoring the earlier
-        # behavior/optimizer. Preserve the rejected policy for later review.
+        # Restore the earlier weights and optimizer but keep the step counter.
         steps=metrics(folder)['checkpoint_steps']
         shutil.copy2(latest,output/'rejected_policy.zip')
         model=PPO.load(best,device='cpu');model.num_timesteps=steps;model.save(latest)
@@ -213,7 +210,7 @@ def engagement_check(folder,state,deadline,stop):
         result['evidence']=str(path.relative_to(ROOT))
         result['matched_parent']=parent
     result['deterministic']=not state.get('stochastic_policy',False)
-    # Archive every tested candidate, including rejected behavior, before rollback.
+    # Archive every tested candidate before any rollback.
     if latest.exists():
         result['candidate_archive']=archive_policy(latest,ROOT/'runs/daily_checkpoints',
             role='tested_candidate',run=folder.name,date=state['session_date'])
@@ -223,9 +220,7 @@ def engagement_check(folder,state,deadline,stop):
     if result['status']=='engaging':
         shutil.copy2(latest,reference)
         if result.get('improved'):
-            # Preserve the measured candidate even if a later plateau rolls the
-            # live continuation back to the parent. Final evaluation must not
-            # silently compare the parent with a renamed copy of itself.
+            # Keep the improved candidate for final evaluation even if training later rolls back.
             shutil.copy2(latest,folder/'performance_candidate.zip')
             state['evaluation_candidate']=str(folder/'performance_candidate.zip')
         if result.get('lives_taken',0)>0:
@@ -244,8 +239,7 @@ def engagement_check(folder,state,deadline,stop):
                      effective_entropy=adjustment['entropy'])
         result.update(rollback_source=str(source),adjustment=adjustment)
         if state.get('performance_gate'):
-            # One fresh, lower-rate exploration block after rollback, then stop
-            # on a second plateau rather than spending the entire window losing.
+            # Allow one more block after a rollback; a second plateau stops training.
             state['performance_history']['stale_checks']=0
     (output/'decision.json').write_text(json.dumps(result,indent=2))
     post(f'Frozen-policy engagement check: {result}. A passing check is not a verified boss win.')
@@ -328,8 +322,7 @@ def main():
                  stochastic_policy=args.stochastic_policy,
                  protected_reference=str(args.protected_reference) if args.protected_reference else None)
     if args.evaluation_reference:
-        # An explicit comparison reference may precede an independently tested
-        # imitation seed. Keep that seed available if further PPO regresses.
+        # Keep the imitation seed available as a fallback if PPO regresses.
         state['evaluation_candidate']=str(args.init_checkpoint)
     state['reward_mode']=args.reward_mode
     state['history_length']=args.history_length
@@ -339,8 +332,7 @@ def main():
     state['prior_data']=str(args.prior_data) if args.prior_data else None
     state_file=folder/'supervisor.json'
     stop=folder/'STOP';pid=args.adopt_pid;failures=0
-    # Wall time can change while the PC is running. Never extend the user's
-    # authorized duration if the clock moves backward during a session.
+    # Don't extend the session if the system clock moves backward.
     elapsed_stop=threading.Timer(max(0,deadline-start-75),stop.touch)
     elapsed_stop.daemon=True
     elapsed_stop.start()

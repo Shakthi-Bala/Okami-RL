@@ -35,9 +35,7 @@ def restore_attempt_checkpoint(env, restore):
     if env.guardian:
         env.guardian.close()
         env.guardian = None
-    # Combat stopped the guardian and switched memory to read-only. A file
-    # restore must force _new_session() on the next reset, even when an earlier
-    # attempt left combat_ready=True. Otherwise reset dereferences a None guard.
+    # After a save restore, force a new session on the next reset (the guardian is gone).
     env.need_restart = True
     env.combat_ready = False
     env.menu_paused = False
@@ -59,15 +57,12 @@ def prepare_fight_start(env):
                 env.game.set_hp_posture(env.game.player_ins(),me.hp_max,me.posture_max),
                 env.game.set_hp_posture(env.target_ins,boss.hp_max,boss.posture_max))):
         raise RuntimeError('Paused full-fight preparation restore failed')
-    # Separating the actors at the entrance can drop R3 lock. Teleporting back
-    # while paused does not re-establish it. Let the game accept a measured
-    # lock recovery under preparation protection before removing the guardian.
+    # Separating the actors can drop lock-on; recover it under protection first.
     env._pause(False)
     cur=env._ensure_reset_lock(env._read())
     env._pause(True)
     me,boss,*_=cur
-    # Lock recovery can expose the protected actors to attacks. Restore only
-    # their normal stats, without another position change that could drop lock.
+    # Restore normal stats without moving the actors again (that could drop lock-on).
     if not all((env.game.set_hp_posture(env.game.player_ins(),me.hp_max,me.posture_max),
                 env.game.set_hp_posture(env.target_ins,boss.hp_max,boss.posture_max))):
         raise RuntimeError('Post-lock full-fight stat restore failed')
@@ -83,8 +78,7 @@ def fight(env, model, folder, seconds, assisted, deterministic=True):
     env.deflect_hold=bool(getattr(model,'sekiro_deflect_hold',False))  # controller contract, not assistance
     assisted=assisted or bool(getattr(model,'sekiro_deathblow_assist',False))
 
-    # reset() prepares protected first-life combat. Only the loop below runs
-    # the fight; never call the practice step() after protection is removed.
+    # reset() prepares protected combat; the loop below runs the fight without step().
     prepare_fight_start(env)
     env.guardian.close()
     env.guardian = None
@@ -267,7 +261,7 @@ def main():
             except Exception as exc:
                 row = dict(result='evaluation_error', error=f'{type(exc).__name__}: {exc}', verified_full_win=False)
             finally:
-                # Stop the protection thread before closing/replacing the game.
+                # Stop the protection thread before closing the game.
                 restore_attempt_checkpoint(env, restore_checkpoint)
                 report['checkpoint_restored'] = True
             row.update(policy=policies[policy_index]['path'],policy_sha256=policies[policy_index]['sha256'],
@@ -277,7 +271,7 @@ def main():
             (folder/'evaluation.json').write_text(json.dumps(report,indent=2))
             print(f'[eval] attempt {number}: {row["result"]}; {folder}',flush=True)
             if row['result'] in ('evaluation_error','stopped'):
-                break  # Do not loop over a broken setup or missing recorder.
+                break  # don't retry a broken setup
     finally:
         try:
             if env:

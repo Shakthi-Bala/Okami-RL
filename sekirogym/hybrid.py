@@ -1,4 +1,4 @@
-"""Explicit scripted assistance; never label this as learned defense."""
+"""Scripted guard assistance for the hybrid baseline (not learned defense)."""
 import math
 
 

@@ -44,7 +44,7 @@ class EvidenceTests(unittest.TestCase):
         from sekirogym.envs.tutorial_env import TutorialGenichiroEnv
         from unittest.mock import Mock
         env=TutorialGenichiroEnv.__new__(TutorialGenichiroEnv)
-        env.guardian=None  # fight() deliberately removed it
+        env.guardian=None  # fight() removes it
         env.combat_ready=True
         env.need_restart=False
         env.menu_paused=True

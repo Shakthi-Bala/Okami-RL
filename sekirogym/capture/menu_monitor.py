@@ -35,8 +35,7 @@ def classify_frame(frame,templates):
         reference=templates[f'roi_{i}']
         scores.append(float(cv2.matchTemplate(patch,reference,cv2.TM_CCOEFF_NORMED)[0,0]))
         errors.append(float(np.abs(patch.astype(float)-reference).mean()))
-    # Any visible menu blocks gameplay, including its translucent animation.
-    # Brightness/opacity must not turn a visible menu into a playing state.
+    # Any visible menu, even a translucent one, blocks gameplay.
     if sum(s>.6 for s in scores)>=2:return 1,scores
     if scores[1]>.95 and max(scores[0],scores[2])>.25:return 1,scores
     if max(scores)>.9:return -1,scores

@@ -2,6 +2,7 @@
 
     python scripts/make_demo_gif.py recordings/demo1 27.5 40.0 docs/media/demo.gif
 """
+import os
 import pickle
 import subprocess
 import sys
@@ -15,7 +16,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))  # pickled states r
 
 W, H, GIF_FPS = 800, 450, 10
 OUT_W = int(sys.argv[5]) if len(sys.argv) > 5 else 640  # final GIF width
-FONT_DIR = Path("C:/Windows/Fonts")
+FONT_DIR = Path(os.environ["SYSTEMROOT"]) / "Fonts"
 BOLD = ImageFont.truetype(str(FONT_DIR / "segoeuib.ttf"), 15)
 REG = ImageFont.truetype(str(FONT_DIR / "segoeui.ttf"), 13)
 MONO = ImageFont.truetype(str(FONT_DIR / "consola.ttf"), 13)

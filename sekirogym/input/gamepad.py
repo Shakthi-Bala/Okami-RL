@@ -93,8 +93,7 @@ class Gamepad:
             self._cancel_timer(name)
             self._set(name,True);self._pad.update()
             if self.trace_enabled:self._events.append(dict(monotonic=time.perf_counter(),button=name,down=True))
-            # A canceled callback can already be waiting for the lock. It must
-            # not release a newer tap/hold that replaced it.
+            # A canceled callback may already hold the lock; it must not release a newer press.
             def release_current():
                 with self._lock:
                     if self._timers.get(name) is not timer:return

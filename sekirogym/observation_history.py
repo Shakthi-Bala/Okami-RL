@@ -19,8 +19,7 @@ class ObservationHistory:
         observation = np.asarray(observation, dtype=np.float32)
         if observation.shape != (self.width,):
             raise ValueError('Unexpected observation width')
-        # Repeat the first real sample; never leak a previous episode or
-        # introduce an artificial zero-health prefix at reset.
+        # Pad with the first real sample, not a previous episode or zeros.
         if not self.frames:
             self.frames.extend(observation.copy() for _ in range(self.length))
         else:
