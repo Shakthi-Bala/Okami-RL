@@ -1,0 +1,31 @@
+# Genichiro training log
+
+The experiment record for the opening Ashina Reservoir Genichiro fight. Each experiment has a
+start note (the hypothesis and settings, written before the result was known) and a verdict
+(measured outcome, including failures). Machine-written status reports from the training
+supervisor are kept separately in [`reports/`](reports/).
+
+Genichiro has **two lives**: a full win needs two deathblows. Every success below is a first-life
+deathblow; there is no full two-life victory yet.
+
+| Date | Experiment | Outcome |
+|------|-----------|---------|
+| Oct 21 | [Policy safeguards](20261021_policy_safeguards.md) | Overnight guards against collapsed policies |
+| Oct 22 | [Reward experiment](20261022_reward_experiment.md) | Reward and policy checks |
+| Oct 23 | [Verified control plan](20261023_verified_control_plan.md) | Validate menus and inputs before training |
+| Oct 24 | [Recovery-verified start](20261024_verified_recovery_start.md) → [verdict](20261024_genichiro_verdict.md) | **First real deathblow**, 1 of 3 attempts (v7) |
+| Oct 25 | [Lower-HP continuation](20261025_genichiro_continuation_start.md) → [verdict](20261025_genichiro_verdict.md) | Not reproduced |
+| Oct 26 | [Baseline continuation](20261026_genichiro_baseline_start.md) → [verdict](20261026_genichiro_verdict.md) | Candidate disengaged instead of fighting |
+| Oct 27 | [Engagement detection](20261027_genichiro_engagement_start.md), [extension](20261027_genichiro_extension.md) | Short gated blocks |
+| Oct 28 | [Milestone preservation](20261028_genichiro_milestone_start.md) → [verdict](20261028_genichiro_verdict.md) | More pressure in one fight, no first life |
+| Oct 31 | [Plateau detection](20261031_genichiro_plateau_start.md) | Bounded rollback on plateaus |
+| Nov 1 | [Guard-assisted hybrid](20261101_genichiro_hybrid_start.md) → [verdict](20261101_genichiro_hybrid_verdict.md) | Baseline-level damage |
+| Nov 1 | [Trajectory imitation](20261101_genichiro_imitation_start.md) → [verdict](20261101_genichiro_verdict.md) | No reliable improvement |
+| Nov 3 | [Six-frame history](20261103_genichiro_history_start.md) → [verdict](20261103_genichiro_history_verdict.md) | No reliable improvement |
+| Nov 4 | [Grab input, exploration, policy prior](20261104_genichiro_threat_start.md) | Practice milestone that did not transfer to real fights |
+| Dec 16 | [Deflect-hold, sampled-policy training](20261216_genichiro_deflect_hold.md) | Deflect-hold: no effect. Sampled-mode training (v20): **real first deathblow**, 1 of 11 sampled fights |
+
+**Main lesson so far (Dec 16):** fine-tuning judged on the greedy (argmax) policy degraded it in
+every session, because the starting policy sits near ties between actions and tiny updates flip
+many greedy choices. Training and evaluating the sampled policy instead produced the first
+fine-tuned improvement.

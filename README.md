@@ -16,7 +16,8 @@ mini-boss, built on a game interface reverse-engineered from the game's memory.*
   lives**. Training full-win rate went **12% → 96%** in ~6 h of real-time play. A random agent broke
   his first life in 0 of 8 duels.
 - **First real Genichiro deathblow**, verified in video from **1 of 3** frozen-policy evaluation attempts,
-  with read-only combat memory and no scripted deathblow assistance. Full two-life victories: **0 / 3**.
+  with read-only combat memory and no scripted deathblow assistance. Reproduced by a fine-tuned policy
+  trained and evaluated in sampled mode (**1 of 11** real fights). Full two-life victories: **0** so far.
 - **Learns from game memory, not pixels:** HP, posture, distance, and the enemy's **attack ID**, which fires
   a median **729 ms** before a hit lands.
 - **Built from scratch:** pointer chains found by reverse engineering, a virtual Xbox controller (~1 frame
@@ -82,6 +83,20 @@ It freezes the policy, stops the training protection thread, switches process me
 for combat, and records the entire attempt. Both actual deathblows must be confirmed in footage
 before reporting a full win. Menu failures still require checkpoint replay; improving reset throughput,
 repeating the first-life result, and completing the second life remain open work.
+
+**December 16 follow-up: train and judge the policy you actually optimize.** Fine-tuning the
+October policy degraded it in every session when progress was judged on its greedy (argmax)
+actions. The policy sits near ties between actions: a fine-tune with a KL of only 0.008 from the
+original flipped **11%** of its greedy choices. Training and evaluating the *sampled* policy
+instead gave the first fine-tuned improvement:
+
+| Policy (real fights, sampled actions, no assistance) | Fights | Mean boss HP damage | First deathblows |
+|---|---:|---:|---:|
+| October policy | 3 | 11.7% | 0 |
+| Fine-tuned in sampled mode (+55k steps) | 11 | 29.1% | **1** (video-verified) |
+
+Small samples: this is a lead, not a solved fight. Every experiment, including those that failed,
+is in the [training log](docs/training_sessions/README.md).
 
 ### Learning progression
 
@@ -170,6 +185,7 @@ Setup references: [controller and driver](docs/input.md), [memory interface](doc
 and [research roadmap](docs/roadmap.md).
 
 Requirements: Windows 10/11, *Sekiro* on Steam at **v1.06** ([hash](docs/game_version.md)), Python 3.10+ (tested on 3.13).
+If the game is not in the default Steam folder, set `SEKIRO_EXE` to the full path of `sekiro.exe`.
 
 ```bash
 pip install -r requirements.txt
@@ -216,6 +232,8 @@ sekirogym/
   utils/discord.py    progress notifications (charts, GIFs) to a webhook
 scripts/              training, evaluation, real-fight + video, arena-start finder, readouts, recorders
 docs/                 memory map, input setup, pinned game version, full research roadmap
+docs/training_sessions/  experiment log: plans and verdicts for every Genichiro session
+tests/                offline tests (no game needed): rewards, gates, controller, evaluation
 ```
 
 ## Roadmap
@@ -227,10 +245,11 @@ docs/                 memory map, input setup, pinned game version, full researc
 - [x] **Leader Yamauchi defeated for real** (two deathblows, first attempt, recorded)
 - [x] Opening Genichiro integration and three recorded real fights with read-only combat memory
 - [x] **First real Genichiro deathblow**, performed by the policy and verified in footage
+- [x] Fine-tuned policy reproduces a real first deathblow (sampled-mode training, Dec 16)
 - [ ] Improve Genichiro reset throughput and demonstrate repeatable first-life success
 - [ ] Verified two-life Genichiro victory
 - [ ] Multi-seed evaluation, randomized starts, deflect-aware reward
-- [ ] Bosses: Lady Butterfly, Genichiro, and beyond; human demonstrations and BC → RL fine-tuning
+- [ ] More bosses (Lady Butterfly, the full Genichiro fight, and beyond); human demonstrations and BC → RL fine-tuning
 
 Full research plan, related work, and evaluation protocol: [docs/roadmap.md](docs/roadmap.md).
 

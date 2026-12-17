@@ -45,5 +45,20 @@ class ReplaceStateTests(unittest.TestCase):
                     supervise.replace_state(temp, target, attempts=3)
 
 
+class RepoRelativeTests(unittest.TestCase):
+    def test_strips_checkout_location_in_all_spellings(self):
+        root = supervise.ROOT
+        text = "\n".join([
+            str(root / "runs" / "a.zip"),                                   # plain Windows path
+            str(root / "runs" / "b.zip").replace("\\", "\\\\"),        # JSON / repr escaped
+            (root / "runs" / "c.zip").as_posix(),                            # forward slashes
+        ])
+        out = supervise.repo_relative(text)
+        self.assertNotIn(str(root), out)
+        self.assertNotIn(root.as_posix(), out)
+        self.assertNotIn(str(root).replace("\\", "\\\\"), out)
+        self.assertIn("a.zip", out)
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -5,6 +5,7 @@ No invulnerability or maximum-HP changes are used. Story exits restore the save.
 """
 from __future__ import annotations
 import hashlib
+import os
 import ctypes
 import dataclasses
 import json
@@ -25,7 +26,8 @@ BOSS_HANDLE=0x1000C032
 CALIBRATION=ROOT/'runs/genichiro_setup/arena.json'
 CHECKPOINT=ROOT/'saves/20261019_125351Z_genichiro_tutorial_pre_fight/S0000.sl2'
 CHECKPOINT_HASH='d6f2a39fa81972d1350551fbc7b23a8017d438b513fd5301171616086a6b3cce'
-GAME_EXE=Path('C:/Program Files (x86)/Steam/steamapps/common/Sekiro/sekiro.exe')
+# Default Steam location; set SEKIRO_EXE for a different Steam library.
+GAME_EXE=Path(os.environ.get('SEKIRO_EXE','C:/Program Files (x86)/Steam/steamapps/common/Sekiro/sekiro.exe'))
 # The same known ground point used to enter the restored encounter. It keeps
 # actors farther apart than the six-unit movement probe during terminal menus.
 PREPARATION_ENTRANCE=(-372.168,-46.284,184.530)
