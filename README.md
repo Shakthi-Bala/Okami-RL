@@ -266,4 +266,10 @@ Full research plan, related work, and evaluation protocol: [docs/roadmap.md](doc
 Research project for a single-player, offline game. Memory reading/writing touches only the local
 game process. No game assets are redistributed. You need your own copy of *Sekiro*.
 
+## License
+
+The code is released under the [MIT License](LICENSE). *Sekiro: Shadows Die Twice* and the gameplay
+footage in `docs/media/` belong to FromSoftware and Activision; this project is not affiliated with
+or endorsed by them.
+
 **Author:** S B Shakthi Bala
