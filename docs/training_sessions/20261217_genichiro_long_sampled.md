@@ -187,3 +187,16 @@ Save restored and verified after both batches (`d6f2a39f…`).
 - Next: the bottleneck is now the second life. Each deathblow left the Wolf with little HP
   (life 2 lasted 40 s and 2 s). Two-life practice from `v23_final.zip`, with the second life
   starting from the Wolf's real remaining HP, is the next experiment.
+
+## Extension (until 5:30 PM Eastern): v25, two-life practice from v23_final
+
+Both of today's real deathblows left the Wolf with little HP for the second life (40 s and 2 s
+survived), so the second life is the bottleneck. v25 (`ppo_genichiro_twolife_v25`) starts from
+`v23_final.zip` with `--practice-lives 2`: after the first posture break the boss refills and the
+episode continues on the Wolf's remaining HP, so a practice win needs both lives. 180 s episodes,
+90 s engagement checks, entropy 0.02, no plateau gate. Compared with v21 (the same idea from
+v20_final on December 16, which reached life 2 once in 105 episodes), the starting policy is
+stronger and the gate cannot roll training back.
+
+Training 19:44–21:40 UTC, then 5 + 5 alternating sampled real fights against `v23_final.zip`
+(`runs/genichiro_20261217/v25_real_eval`, seed 20261051), finishing before 22:30 UTC.
