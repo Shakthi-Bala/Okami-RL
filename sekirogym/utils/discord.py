@@ -1,7 +1,7 @@
 """Post progress updates (text, images, GIFs, videos) to a Discord webhook.
 
-The webhook URL is read from the DISCORD_WEBHOOK_URL environment variable or the repo's .env file
-(git-ignored). Discord limits: 2000 chars per message, ~10 MB per upload without boost.
+Optional. The webhook URL is read from the DISCORD_WEBHOOK_URL environment variable or the repo's
+.env file (git-ignored); without one, notify() does nothing. Discord limits: 2000 chars per message, ~10 MB per upload without boost.
 """
 from __future__ import annotations
 
@@ -16,7 +16,7 @@ _REPO_ROOT = Path(__file__).resolve().parents[2]
 _MAX_CONTENT = 2000
 
 
-def _webhook_url() -> str:
+def _webhook_url() -> str | None:
     url = os.environ.get("DISCORD_WEBHOOK_URL")
     env = _REPO_ROOT / ".env"
     if not url and env.exists():
@@ -24,9 +24,7 @@ def _webhook_url() -> str:
             key, _, value = line.partition("=")
             if key.strip() == "DISCORD_WEBHOOK_URL":
                 url = value.strip()
-    if not url:
-        raise RuntimeError("DISCORD_WEBHOOK_URL not set (env var or .env)")
-    return url
+    return url or None
 
 
 def _chunks(text: str) -> list[str]:
@@ -70,10 +68,16 @@ def _post(payload: dict, files: list[Path]) -> None:
         resp.read()
 
 
-def notify(text: str = "", files: list[str | Path] | None = None) -> None:
-    """Send text (split across messages if long) and up to 10 attachments with the last message."""
+def notify(text: str = "", files: list[str | Path] | None = None) -> bool:
+    """Send text (split across messages if long) and up to 10 attachments with the last message.
+
+    Returns False without sending when no webhook is configured.
+    """
+    if not _webhook_url():
+        return False
     paths = [Path(f) for f in files or []]
     parts = _chunks(text)
     for i, chunk in enumerate(parts):
         last = i == len(parts) - 1
         _post({"content": chunk}, paths[:10] if last else [])
+    return True

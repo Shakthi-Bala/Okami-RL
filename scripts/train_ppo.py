@@ -41,8 +41,8 @@ def _notification_worker():
     while True:
         args, kwargs = _notify_queue.get()
         try:
-            notify(*args, **kwargs)
-            print(f"[discord] delivered ({len(kwargs.get('files') or [])} attachments)", flush=True)
+            if notify(*args, **kwargs):
+                print(f"[discord] delivered ({len(kwargs.get('files') or [])} attachments)", flush=True)
         except Exception as exc:
             print(f"[discord] failed: {type(exc).__name__}: {exc}", flush=True)
         finally:
