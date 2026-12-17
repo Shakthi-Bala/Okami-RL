@@ -3,6 +3,9 @@
 **Reinforcement learning for *Sekiro: Shadows Die Twice*: a PPO agent that learned to beat a two-life
 mini-boss, built on a game interface reverse-engineered from the game's memory.**
 
+> **Status: in progress. Final goal: defeat Genichiro Ashina (both lives) for real.** The agent has
+> landed his first deathblow; the second is still ahead. The project ends with that win.
+
 <p align="center">
   <img src="docs/media/yamauchi_defeat.gif" width="560" alt="Trained PPO agent defeating Leader Yamauchi: first deathblow, his second life rising, second deathblow">
   <br>
@@ -113,8 +116,7 @@ is in the [training log](docs/training_sessions/README.md).
 </p>
 </details>
 
-**Caveats:** single seed, one fixed start position, and a policy warm-started across stages. Multi-seed
-evaluation and randomized starts are next.
+**Caveats:** single seed, one fixed start position, and a policy warm-started across stages.
 
 ---
 
@@ -181,8 +183,7 @@ Full details in [docs/memory_map.md](docs/memory_map.md).
 
 ## Quick start
 
-Setup references: [controller and driver](docs/input.md), [memory interface](docs/memory_map.md),
-and [research roadmap](docs/roadmap.md).
+Setup references: [controller and driver](docs/input.md) and [memory interface](docs/memory_map.md).
 
 Requirements: Windows 10/11, *Sekiro* on Steam at **v1.06** ([hash](docs/game_version.md)), Python 3.10+ (tested on 3.13).
 If the game is not in the default Steam folder, set `SEKIRO_EXE` to the full path of `sekiro.exe`.
@@ -231,7 +232,7 @@ sekirogym/
   capture/recorder.py rolling screen recorder in its own process; saves win GIFs
   utils/discord.py    progress notifications (charts, GIFs) to a webhook
 scripts/              training, evaluation, real-fight + video, arena-start finder, readouts, recorders
-docs/                 memory map, input setup, pinned game version, full research roadmap
+docs/                 memory map, input setup, pinned game version
 docs/training_sessions/  experiment log: plans and verdicts for every Genichiro session
 tests/                offline tests (no game needed): rewards, gates, controller, evaluation
 ```
@@ -246,12 +247,8 @@ tests/                offline tests (no game needed): rewards, gates, controller
 - [x] Opening Genichiro integration and three recorded real fights with read-only combat memory
 - [x] **First real Genichiro deathblow**, performed by the policy and verified in footage
 - [x] Fine-tuned policy reproduces a real first deathblow (sampled-mode training, Dec 16)
-- [ ] Improve Genichiro reset throughput and demonstrate repeatable first-life success
-- [ ] Verified two-life Genichiro victory
-- [ ] Multi-seed evaluation, randomized starts, deflect-aware reward
-- [ ] More bosses (Lady Butterfly, the full Genichiro fight, and beyond); human demonstrations and BC → RL fine-tuning
-
-Full research plan, related work, and evaluation protocol: [docs/roadmap.md](docs/roadmap.md).
+- [ ] Repeatable first-life deathblows on Genichiro *(in progress)*
+- [ ] **Genichiro defeated for real: both deathblows, recorded** *(final goal; the project ends here)*
 
 ## Related work
 
