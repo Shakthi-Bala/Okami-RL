@@ -236,3 +236,18 @@ Wolf survived 40.4, 2.2 and 33.6 s and dealt at most 15% HP. Two-life practice f
 not create second-life experience: none of 127 episodes reached it, as with v21 (1 of 105). The
 second life needs a training setup that starts there (boss in life 2, the Wolf at a realistic HP)
 rather than waiting for a rare first break.
+
+## Plan for the next session (decided at the end of December 17)
+
+Today's 60 real fights explain the plateau: the Wolf dies after about 4 hits (prologue fight: no
+gourd, Attack Power 1); practice episodes end at 35% Wolf HP, so training never covers a long
+fight at low HP; the second life is almost never reached in practice; and the policy jumps 0.0%
+and dodges 0.3% of the time. The next session does these, in order, before any other training:
+
+1. Train for the real fight: practice episodes run down to near-zero Wolf HP instead of ending at 35%.
+2. Practice the second life directly: some episodes start in Genichiro's second life with the Wolf
+   at a realistic HP.
+3. Fix the unavoidable hits: check whether the boss attacks that hit most often (IDs 3025, 3022,
+   3065, 3006) are perilous sweeps or thrusts; if so, add a reward or observation cue so jumping
+   (or a mikiri counter) against them is learned.
+4. Then train longer runs from `v23_final.zip` and judge only by 10+ real fights.
