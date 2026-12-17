@@ -38,8 +38,10 @@ during that relaunch by the screen-capture cleanup and is ignored by Python.
 
 ### Fix: stick probe rejected working input (commit below)
 
-The trainer exited at 08:50 UTC after two failed reset recoveries. Today's probe failures were far
-above normal: 8 in 39 episodes (v20: 1 in 227, v22: 1 in 63). In nearly every failure the first
+The trainer exited at 08:50 UTC after two failed reset recoveries in a row. The probe failure is
+not new: counting the rotated logs under `logs/`, it caused 21 reset recoveries in v20's 227
+episodes, 16 in v21's 105 and 8 in v22's 63; v23 had 7 in its first ~40 plus the exit. Each costs a
+game relaunch (about 2 minutes). In nearly every failure the first
 push (right) moved the Wolf about 0 while the second push (left) moved him 0.25–1.05 units: the
 pad works, but the first input after the teleport and unpause is swallowed by an animation. Every
 retry re-teleports, so retries hit the same swallowed first push.
