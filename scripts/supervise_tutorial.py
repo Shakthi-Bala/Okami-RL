@@ -73,6 +73,13 @@ def evaluation_candidate(folder,state,evaluate_latest=False):
     if selected==state.get('initial_checkpoint') and state.get('last_tested_candidate'):
         return state['last_tested_candidate']
     return selected or state.get('last_tested_candidate') or str(folder/'latest.zip')
+def repo_relative(text):
+    """Strip this checkout's absolute location so committed reports carry repo-relative paths only."""
+    for prefix in {str(ROOT)+'\\',str(ROOT).replace('\\','\\\\')+'\\\\',ROOT.as_posix()+'/'}:
+        text=text.replace(prefix,'')
+    return text
+
+
 def write_report(folder,state):
     archives={}
     sources={'parent':state.get('initial_checkpoint'),
@@ -86,10 +93,10 @@ def write_report(folder,state):
         except (OSError,ValueError,zipfile.BadZipFile,KeyError) as exc:
             archives[role]={'error':str(exc)}
     state['daily_archives']=archives
-    relative=Path('docs/training_sessions')/(state['session']+'_genichiro.md')
+    relative=Path('docs/training_sessions/reports')/(state['session']+'_genichiro.md')
     report=ROOT/relative;report.parent.mkdir(parents=True,exist_ok=True)
     m=metrics(folder)
-    report.write_text('# Tutorial Genichiro training session\n\n'
+    report_text=('# Tutorial Genichiro training session\n\n'
                       +'Status: '+state['phase']+'\n\n'
                       +f'Opening Ashina Reservoir encounter; simulated {state.get("practice_lives",1)}-life practice.\n'
                       +'No full combat victories are claimed.\n\n'
@@ -118,7 +125,8 @@ def write_report(folder,state):
                       +'Dated checkpoint archives (hash checked; no inferred promotion):\n\n```json\n'
                       +json.dumps(archives,indent=2)+'\n```\n\n'
                       +'Real evaluation: '+str(state.get('evaluation_report','not requested'))+'\n\n'
-                      +'Checkpoint restored and game closed: '+str(state.get('restored',False))+'\n',encoding='utf-8')
+                      +'Checkpoint restored and game closed: '+str(state.get('restored',False))+'\n')
+    report.write_text(repo_relative(report_text),encoding='utf-8')
     subprocess.run(['git','add','--',str(relative)],cwd=ROOT,check=True)
     message=f"Update Genichiro results: {m['checkpoint_steps']:,} steps, {m['practice_wins']} practice wins"
     subprocess.run(['git','commit','--only','-m',message,'--',str(relative)],cwd=ROOT,check=True)

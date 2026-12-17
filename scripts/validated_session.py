@@ -9,7 +9,7 @@ import time
 
 ROOT=Path(__file__).resolve().parents[1]
 sys.path.insert(0,str(ROOT))
-from scripts.supervise_tutorial import kill_tree,post
+from scripts.supervise_tutorial import kill_tree,post,repo_relative
 from sekirogym.envs.tutorial_env import restore_checkpoint
 
 
@@ -83,10 +83,10 @@ def main():
         try:restore_checkpoint();state['restored']=True
         except Exception as exc:state['restore_error']=str(exc)
         save()
-        relative=Path('docs/training_sessions')/(state['session']+'_control_validation.md')
+        relative=Path('docs/training_sessions/reports')/(state['session']+'_control_validation.md')
         path=ROOT/relative;path.parent.mkdir(parents=True,exist_ok=True)
-        path.write_text('# Verified control session\n\n```json\n'+json.dumps(state,indent=2)+'\n```\n\n'
-                        'No full victory is inferred from practice or menu/input validation.\n',encoding='utf-8')
+        path.write_text(repo_relative('# Verified control session\n\n```json\n'+json.dumps(state,indent=2)+'\n```\n\n'
+                        'No full victory is inferred from practice or menu/input validation.\n'),encoding='utf-8')
         try:
             subprocess.run(['git','add','--',str(relative)],cwd=ROOT,check=True)
             subprocess.run(['git','commit','--only','-m','Record verified control session outcome','--',str(relative)],cwd=ROOT,check=True)
