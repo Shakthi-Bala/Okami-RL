@@ -67,3 +67,6 @@ first-deathblow rate of `v20_final.zip` (1 in 11 so far) is the number that most
 
 Practice life-win (first life only) in episode 100 at 25,553 steps (39.2 s), about 8k steps into
 the post-rollback block with entropy 0.02.
+
+Post-rollback gate: check 4 at 25,896 steps 0.200 vs 0.233 (stale 1), check 5 at 34,316 steps
+0.150 vs 0.281 (stale 2). Second practice life-win in episode 150 at 37,804 steps (39.7 s).
