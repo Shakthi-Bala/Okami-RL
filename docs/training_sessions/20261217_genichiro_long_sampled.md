@@ -70,3 +70,24 @@ the post-rollback block with entropy 0.02.
 
 Post-rollback gate: check 4 at 25,896 steps 0.200 vs 0.233 (stale 1), check 5 at 34,316 steps
 0.150 vs 0.281 (stale 2). Second practice life-win in episode 150 at 37,804 steps (39.7 s).
+
+### v23 result: stopped at 10:55 UTC after a second plateau
+
+Check 6 at 41,859 steps: 0.280 vs 0.342, the third stale check of the second block, so the
+supervisor stopped training ("no further blind training"). 2 practice life-wins in ~170 episodes
+(both in the entropy-0.02 block); save restored and verified (`d6f2a39f…`).
+
+In all 6 frozen-practice checks the candidate scored below `v20_final.zip` measured in the same
+check (sign test p = 1/64). After v21 and v22, this is a consistent result: with these settings,
+further PPO updates from `v20_final.zip` make the practice policy worse, even though sampled
+training itself occasionally takes a practice life.
+
+A rollback saves the `v20_final.zip` weights under a new file hash, so the supervisor's
+`latest_candidate_*` archives after a rollback are not trained policies (weight L1 distance to
+`v20_final.zip` = 0). The end-of-training policy is `tested_candidate_4b86a06439ee.zip` (L1 63.6),
+kept as `runs/genichiro_20261217/v23_final.zip` (`4b86a064…`).
+
+## Real comparison (sampled, seed 20261028, no assistance)
+
+`runs/genichiro_20261217/v23_real_eval`: `v20_final.zip` vs `v23_final.zip`, 15 alternating fights
+each, 180 s, started 11:05 UTC.
