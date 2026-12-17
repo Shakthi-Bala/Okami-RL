@@ -154,3 +154,36 @@ plateau gate unreliable.
 
 Two batches of 5 + 5 alternating fights (`runs/genichiro_20261217/v24_real_eval_b{1,2}`, seeds
 20261041 and 20261042), started 17:54 UTC.
+
+| Policy | Fights | Boss HP damage per fight | Mean | First deathblows |
+|--------|------:|--------------------------|-----:|-----------------:|
+| v23_final | 10 | 5, 15, 5, 20, 35 / 20, 10, 15, **100**, 20% | 24.5% | **1 / 10** |
+| v24_final | 10 | 20, 41, 20, 20, 30 / 20, 30, 5, 20, 15% | 22.1% | 0 / 10 |
+
+**Batch 2, attempt 7 (v23_final): second real first deathblow.** Boss HP to 1 at 64.1 s, second life
+rising at 66.8 s; evidence phase 2, `deathblow_inputs: 0`, no assistance, `deterministic: false`.
+Video-checked: two red markers at 60.1 and 62.6 s, the Wolf's deathblow with the HP bar empty and
+one marker grey at 65.1 s, HP bar full with one marker at 68.8 s
+(`v24_real_eval_b2/attempt_07/fight.mp4`, clip `deathblow_clip.mp4`). The Wolf, already low, lost
+2.2 s into the second life. v24's best fight reached 96% posture (batch 1, attempt 4) without a break.
+Save restored and verified after both batches (`d6f2a39f…`).
+
+## End of day (3 PM Eastern)
+
+| Policy | Real fights (sampled, no assistance) | Mean boss HP damage | First deathblows |
+|--------|------:|-----:|-----:|
+| v20_final (Dec 16) | 26 | 27.3% | 1 |
+| **v23_final** | 25 | 25.6% | **2** |
+| v24_final | 10 | 22.1% | 0 |
+
+- **Best policy: `runs/genichiro_20261217/v23_final.zip` (`4b86a064…`)**, 2 video-verified first
+  deathblows in 25 real fights. The difference from v20_final (1 in 26) is not statistically
+  meaningful; mean damage is the same within noise for all three.
+- Genichiro has two lives: 0 full wins, and no fight has done more than 15% to the second life.
+- The frozen-practice gate (2 × 60 s) does not predict real fights: it rejected v23 in 6/6 checks,
+  yet v23 matched or beat its parent in real fights. Judge policies in real fights.
+- Fixed today: the stick probe's swallowed-first-push false failures (6bf4b8c) and a crash in
+  `summarize_real_fight.py` (cba581b).
+- Next: the bottleneck is now the second life. Each deathblow left the Wolf with little HP
+  (life 2 lasted 40 s and 2 s). Two-life practice from `v23_final.zip`, with the second life
+  starting from the Wolf's real remaining HP, is the next experiment.
