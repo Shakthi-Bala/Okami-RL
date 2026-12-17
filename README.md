@@ -20,7 +20,7 @@ mini-boss, built on a game interface reverse-engineered from the game's memory.*
   his first life in 0 of 8 duels.
 - **First real Genichiro deathblow**, verified in video from **1 of 3** frozen-policy evaluation attempts,
   with read-only combat memory and no scripted deathblow assistance. Reproduced by a fine-tuned policy
-  trained and evaluated in sampled mode: the best policy so far landed **2 first deathblows in 25** real
+  trained and evaluated in sampled mode: the best policy so far landed **3 first deathblows in 30** real
   fights. Full two-life victories: **0** so far.
 - **Learns from game memory, not pixels:** HP, posture, distance, and the enemy's **attack ID**, which fires
   a median **729 ms** before a hit lands.
@@ -98,11 +98,11 @@ instead gave the first fine-tuned improvement:
 |---|---:|---:|---:|
 | October policy | 3 | 11.7% | 0 |
 | Fine-tuned in sampled mode (+55k steps) | 26 | 27.3% | **1** (video-verified) |
-| Fine-tuned further, Dec 17 (+42k steps) | 25 | 25.6% | **2** (video-verified) |
+| Fine-tuned further, Dec 17 (+42k steps) | 30 | 26.7% | **3** (video-verified) |
 | Fine-tuned further, Dec 17 (+82k steps) | 10 | 22.1% | 0 |
 
 Small samples: this is a lead, not a solved fight. Neither deathblow has led anywhere in the
-second life yet (at most 15% of its HP). Short practice checks (two 60 s fights) turned out not to
+second life yet (at most 15% of its HP), and two-life practice never reached the second life. Short practice checks (two 60 s fights) turned out not to
 predict real-fight results, so policies are compared in real fights only. Every experiment, including those that failed,
 is in the [training log](docs/training_sessions/README.md).
 
