@@ -25,3 +25,13 @@ lives, so a full win needs two deathblows.
 Pre-fight save verified before start (`d6f2a39f…`).
 
 ## Progress
+
+Frozen practice gate (sampled, 60 s, candidate vs `v20_final.zip`):
+
+| Check | Steps | Candidate pressure | v20_final pressure | Gate |
+|------:|------:|-------------------:|-------------------:|------|
+| 1 | 5,915 | 0.226 | 0.313 | stale 1 |
+
+One game restart at 08:01 UTC (the stick-response check failed once; recovery relaunched the game
+and training continued). The comtypes `access violation` traceback in `train.err.log` is printed
+during that relaunch by the screen-capture cleanup and is ignored by Python.
