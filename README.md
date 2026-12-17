@@ -187,6 +187,7 @@ Setup references: [controller and driver](docs/input.md) and [memory interface](
 
 Requirements: Windows 10/11, *Sekiro* on Steam at **v1.06** ([hash](docs/game_version.md)), Python 3.10+ (tested on 3.13).
 If the game is not in the default Steam folder, set `SEKIRO_EXE` to the full path of `sekiro.exe`.
+Optional: copy `.env.example` to `.env` and set a Discord webhook to get progress posts with charts and GIFs.
 
 ```bash
 pip install -r requirements.txt
