@@ -31,6 +31,8 @@ Frozen practice gate (sampled, 60 s, candidate vs `v20_final.zip`):
 | Check | Steps | Candidate pressure | v20_final pressure | Gate |
 |------:|------:|-------------------:|-------------------:|------|
 | 1 | 5,915 | 0.226 | 0.313 | stale 1 |
+| 2 | 10,503 | 0.343 | 0.390 | stale 2 |
+| 3 | 17,649 | 0.177 | 0.307 | stale 3: **rejected** |
 
 One game restart at 08:01 UTC (the stick-response check failed once; recovery relaunched the game
 and training continued). The comtypes `access violation` traceback in `train.err.log` is printed
@@ -49,3 +51,16 @@ retry re-teleports, so retries hit the same swallowed first push.
 `_probe_opposite_inputs` now pushes right, left, right and accepts any consecutive pair of
 opposite displacements (both > 0.08, as before). Logic in `opposite_pair`, 5 tests using the
 logged values. Applies from the trainer restart after the supervisor's check 2.
+
+### Rollback after check 3 (09:33 UTC)
+
+Three stale checks in a row hit the gate's patience. The supervisor reloaded the `v20_final.zip`
+weights into `latest.zip` (step count kept), raised entropy 0.01 → 0.02 and reset the stale count;
+another three-check plateau stops training. The candidate scored below `v20_final.zip`, measured in
+the same check each time, in 3/3 checks. This is the third continuation from `v20_final.zip` (after
+v21 and v22) that measured worse in practice, so the ~17.6k steps discarded here repeat a pattern
+rather than being bad luck. The tested candidates are archived under
+`runs/daily_checkpoints/2026-12-17/ppo_genichiro_stochastic_v23/`.
+
+If the second block also plateaus, the remaining time goes to more real fights instead: the
+first-deathblow rate of `v20_final.zip` (1 in 11 so far) is the number that most needs more data.
