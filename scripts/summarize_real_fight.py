@@ -32,7 +32,8 @@ def summarize_attempt(states_path: Path) -> dict:
     # A boss HP jump back toward max after a low value marks a life transition (second life rising).
     transitions = sum(1 for a, b in zip(boss_hp, boss_hp[1:]) if a <= 0.2 * boss_hp_max and b >= 0.9 * boss_hp_max)
     near = [math.hypot(r["player"]["x"] - r["boss"]["x"], r["player"]["z"] - r["boss"]["z"]) < 5 for r in combat]
-    executed = collections.Counter(ACTIONS[r.get("executed_action", r.get("action", 0))] for r in combat)
+    taken = (r.get("executed_action") if r.get("executed_action") is not None else r.get("action") for r in combat)
+    executed = collections.Counter(ACTIONS[a] for a in taken if a is not None)
     player_hp = [r["player"]["hp"] for r in combat]
     hits_taken = sum(1 for a, b in zip(player_hp, player_hp[1:]) if b < a)
     return dict(
