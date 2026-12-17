@@ -125,3 +125,32 @@ v23_final), other settings as v23, **without `--performance-gate`**. The engagem
 and still reject a policy that stops engaging (safety), but a practice plateau no longer rolls
 training back. Training 12:55–17:55 UTC, then a 20-fight sampled real comparison of v24 vs
 v23_final (two 5+5 batches) before 20:00 UTC.
+
+### v24 result
+
+Training ran 12:57–17:54 UTC: 343 practice episodes, 82,136 collected steps, 2 practice life-wins
+(episodes 138 and 153, first life only), no rejections. Save restored and verified (`d6f2a39f…`).
+Final policy `runs/genichiro_20261217/v24_final.zip` (`32f74a32…`).
+
+Frozen practice checks (sampled, 2 × 60 s, engagement only):
+
+| Check | Steps | Boss HP damage | Posture pressure | Status |
+|------:|------:|---------------:|-----------------:|--------|
+| 1 | 8,466 | 13% | 21% | engaging |
+| 2 | 16,578 | 3% | 6% | engaging |
+| 3 | 25,003 | 13% | 19% | engaging |
+| 4 | 32,383 | 8% | 18% | engaging |
+| 5 | 40,836 | 3% | 6% | engaging |
+| 6 | 48,355 | 30% | 39% | engaging |
+| 7 | 57,031 | 13% | 19% | engaging |
+| 8 | 63,225 | 8% | 13% | engaging |
+| 9 | 70,421 | 18% | 25% | engaging |
+| 10 | 78,406 | 10% | 24% | engaging |
+
+The checks moved between 3% and 30% damage with no trend, the same noise level that made the
+plateau gate unreliable.
+
+## Real comparison: v24_final vs v23_final (sampled, no assistance)
+
+Two batches of 5 + 5 alternating fights (`runs/genichiro_20261217/v24_real_eval_b{1,2}`, seeds
+20261041 and 20261042), started 17:54 UTC.
