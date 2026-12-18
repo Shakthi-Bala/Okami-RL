@@ -21,16 +21,21 @@ class PerilousExplorationPolicy(ActorCriticPolicy):
     learn to cancel it. No parameters are added, so existing checkpoints load unchanged.
     """
     LOGIT_BONUS={4:3.5,9:4.5}   # dodge, jump: about 5-7% each from ~0.1% in v23_final
-    # Observation 7 is seconds since the boss action started / 2. Only evasions in the first
-    # 0.3 s avoided perilous attacks in practice; later ones were hit and taught "evading is bad".
-    EARLY_TIMER=.15
+    # Observation 7 is seconds since the boss action started / 2. Each perilous attack hits at a
+    # fixed time (trace, Dec 18: 3025 at 0.6 s, 3022 at 0.7-0.8 s, 3062 at 0.9 s); evading earlier
+    # is over before the blade arrives. Explore only in the 0.3 s before the typical hit.
+    WINDOWS={3025:(.3,.5),3022:(.4,.6),3062:(.6,.8)}   # seconds after the attack starts
 
     def _perilous_mask(self,obs):
-        from sekirogym.envs.perilous import perilous_obs_indices
+        from sekirogym.envs.perilous import OBS_ONEHOT_OFFSET
         from sekirogym.envs.soldier_env import GENICHIRO_ACTION_VOCAB
         if obs.ndim!=2 or obs.shape[1]!=48:return None
-        perilous=obs[:,perilous_obs_indices(GENICHIRO_ACTION_VOCAB)].sum(1,keepdim=True).clamp(max=1.)
-        return perilous*(obs[:,7:8]<=self.EARLY_TIMER).to(obs.dtype)
+        seconds=obs[:,7:8]*2
+        mask=torch.zeros_like(seconds)
+        for attack,(low,high) in self.WINDOWS.items():
+            column=OBS_ONEHOT_OFFSET+GENICHIRO_ACTION_VOCAB.index(attack)
+            mask=mask+obs[:,column:column+1]*((seconds>=low-1e-3)&(seconds<=high+1e-3)).to(obs.dtype)
+        return mask.clamp(max=1.)
 
     def _bias(self,logits):
         mask=getattr(self,'_mask',None)
