@@ -65,3 +65,14 @@ side-step). Saved on the model as `sekiro_side_dodge` and applied by the benchma
 real-fight evaluator, so evaluation uses the same controls. The supervisor was stopped cleanly
 at 11:38 UTC (save restored, `d6f2a39f…`) and relaunched in the same run folder from `latest.zip`
 (24,164 steps, episode 87) with `--side-dodge`; deadlines unchanged.
+
+### Side-dodge: evasions only work at the start of the attack
+
+First ~25 side-dodge episodes: perilous attacks near the Wolf hit 44% (14/32) against 49% before.
+Per-tick trace, by first evasion time (hits / tries): 3022 side-dodge in the first 0.5 s 0/3, no
+evasion 3/5; 3025 jump or dodge in the first 0.3 s 1/5, later 9/9, none 3/9; 3062 hit almost
+regardless (n = 9). Late evasions get hit, which teaches the policy to cancel the bias.
+
+**Change (commit 7e6471d):** `PerilousExplorationPolicy` raises dodge/jump only while the attack is
+in its first 0.3 s (observation 7, time since the boss action started, ≤ 0.15). Takes effect at
+the next 25-minute trainer restart.
