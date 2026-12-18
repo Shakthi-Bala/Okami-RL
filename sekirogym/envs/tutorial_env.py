@@ -163,7 +163,7 @@ class TutorialGenichiroEnv(SoldierEnv):
         if not 0<=life2_start_fraction<=1:raise ValueError('life2_start_fraction must be in [0, 1]')
         if life2_start_fraction and practice_lives!=2:raise ValueError('Second-life starts need practice_lives=2')
         low,high=life2_hp_range
-        if not self.loss_hp_fraction<low<=high<=1:raise ValueError('Second-life HP range must be above the loss threshold')
+        if life2_start_fraction and not self.loss_hp_fraction<low<=high<=1:raise ValueError('Second-life HP range must be above the loss threshold')
         self.life2_start_fraction,self.life2_hp_range=float(life2_start_fraction),(low,high)
         self.life2_rng=np.random.default_rng()
         from sekirogym.envs.perilous import PerilousTracker
