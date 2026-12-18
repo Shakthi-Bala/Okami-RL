@@ -334,7 +334,7 @@ def main() -> None:
         tutorial_options=dict(practice_lives=args.practice_lives,loss_hp_fraction=args.loss_hp_fraction,
                               reward_mode=args.reward_mode,guard_support=args.guard_support,guard_mode=args.guard_mode,
                               life2_start_fraction=args.life2_start_fraction,perilous_bonus=args.perilous_bonus,
-                              diagnostics_path=run_dir/'combat_trace.jsonl' if args.guard_support or args.history_length>1 or args.grab_feature else None,
+                              diagnostics_path=run_dir/'combat_trace.jsonl' if args.guard_support or args.history_length>1 or args.grab_feature or args.perilous_explore else None,
                               optimizer_pause=args.optimizer_pause or ('process' if args.guard_support else 'menu')) if tracker.practice else {}
         env = env_class(target=args.target, max_seconds=args.max_seconds, on_episode_end=tracker.on_episode_end,**tutorial_options)
         from sekirogym.observation_history import configure_history
