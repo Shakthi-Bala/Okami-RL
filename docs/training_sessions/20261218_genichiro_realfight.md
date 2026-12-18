@@ -76,3 +76,14 @@ regardless (n = 9). Late evasions get hit, which teaches the policy to cancel th
 **Change (commit 7e6471d):** `PerilousExplorationPolicy` raises dodge/jump only while the attack is
 in its first 0.3 s (observation 7, time since the boss action started, ≤ 0.15). Takes effect at
 the next 25-minute trainer restart.
+
+### Early-only window was too early; per-attack window before the hit
+
+The early-only bias first looked better (9 instances, 22% hit), but over 73 instances the hit rate
+returned to 39–46%. The trace showed why: each perilous attack lands at a fixed time. 3025 (51 of
+the 73) hits at tick 6 (0.6 s); side-dodges at ticks 1–3 were hit 13/21 and early jumps 3/3,
+because the evasion ended before the blade arrived. 3022 hits at 0.7–0.8 s and 3062 at 0.9 s.
+
+**Change (commit after 96ff756):** the exploration bias now applies per attack in the 0.3 s before
+its typical hit: 3025 0.3–0.5 s, 3022 0.4–0.6 s, 3062 0.6–0.8 s. Takes effect at the next
+trainer restart (about 08:55 Eastern).
