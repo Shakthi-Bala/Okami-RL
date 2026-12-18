@@ -46,3 +46,22 @@ First episode: ran to the 5% threshold with no death or story exit; 3 jumps and 
 steps (v23 in real fights: 0.0% jump, 0.3% dodge).
 
 ## Progress
+
+### First 87 episodes: evasions made perilous attack 3025 worse
+
+Perilous attacks near the Wolf (6 m): 76 seen, 16 evaded unhurt, 38 hit (50%); over the last 25
+episodes 57% hit with fewer evasions, so the policy was learning to cancel the exploration bias.
+For comparison, `v23_final` in real fights: 53 seen, 0 evaded, 24 hit (45%). No practice wins, no
+deaths or story exits at the 5% threshold.
+
+A per-tick trace (enabled for perilous runs, commit d461325) showed why. Against 3025, the Wolf
+was hit in **8 of 9** cases when he jumped or dodged and in 0 of 5 when he did not. The `dodge`
+action pressed dodge with a neutral stick, which is a **backstep** while locked on; a lunging
+perilous thrust follows a backstep. In real fights (104 instances of 3025 near the Wolf), no
+normal action changed the 53% hit rate, and 3022 starts at point-blank range (1.7 m) and hits 73%.
+
+**Fix (commit 6c86569):** `--side-dodge` makes dodge hold the stick sideways before the press (a
+side-step). Saved on the model as `sekiro_side_dodge` and applied by the benchmark and the
+real-fight evaluator, so evaluation uses the same controls. The supervisor was stopped cleanly
+at 11:38 UTC (save restored, `d6f2a39f…`) and relaunched in the same run folder from `latest.zip`
+(24,164 steps, episode 87) with `--side-dodge`; deadlines unchanged.
