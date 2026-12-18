@@ -276,6 +276,9 @@ def main():
     ap.add_argument('--grab-feature',action='store_true')
     ap.add_argument('--deflect-hold',action='store_true')
     ap.add_argument('--prior-data',type=Path)
+    ap.add_argument('--life2-start-fraction',type=float,default=0.)
+    ap.add_argument('--perilous-bonus',type=float,default=0.)
+    ap.add_argument('--perilous-explore',action='store_true')
     ap.add_argument('--eval-reserve-minutes',type=float,
                     help='Explicit final-evaluation reserve, at least 25 minutes')
     ap.add_argument('--evaluate-latest',action='store_true',help='Explicit experiment: evaluate final continuation, retaining prior candidates separately')
@@ -329,6 +332,8 @@ def main():
     state['optimizer_pause']=args.optimizer_pause
     state['grab_feature']=args.grab_feature
     state['deflect_hold']=args.deflect_hold
+    state.update(life2_start_fraction=args.life2_start_fraction,perilous_bonus=args.perilous_bonus,
+                 perilous_explore=args.perilous_explore)
     state['prior_data']=str(args.prior_data) if args.prior_data else None
     state_file=folder/'supervisor.json'
     stop=folder/'STOP';pid=args.adopt_pid;failures=0
@@ -419,6 +424,9 @@ def main():
                 if args.optimizer_pause:command.extend(['--optimizer-pause',args.optimizer_pause])
                 if args.grab_feature:command.append('--grab-feature')
                 if args.deflect_hold:command.append('--deflect-hold')
+                if args.life2_start_fraction:command.extend(['--life2-start-fraction',str(args.life2_start_fraction)])
+                if args.perilous_bonus:command.extend(['--perilous-bonus',str(args.perilous_bonus)])
+                if args.perilous_explore:command.append('--perilous-explore')
                 if args.prior_data:command.extend(['--prior-data',str(args.prior_data)])
                 if args.guard_support:command.extend(['--guard-support','--guard-mode',args.guard_mode])
                 if args.imitation_data:command.extend(['--imitation-data',str(args.imitation_data)])

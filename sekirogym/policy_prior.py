@@ -14,6 +14,43 @@ class TemperaturePolicy(ActorCriticPolicy):
         return self.action_dist.proba_distribution(action_logits=self.action_net(latent_pi)/self.temperature)
 
 
+class PerilousExplorationPolicy(ActorCriticPolicy):
+    """Adds a fixed bonus to the dodge and jump logits while a perilous attack is in the observation.
+
+    The bias is part of the policy, so PPO's log-probabilities stay consistent; the network can
+    learn to cancel it. No parameters are added, so existing checkpoints load unchanged.
+    """
+    LOGIT_BONUS={4:3.5,9:4.5}   # dodge, jump: about 5-7% each from ~0.1% in v23_final
+
+    def _perilous_mask(self,obs):
+        from sekirogym.envs.perilous import perilous_obs_indices
+        from sekirogym.envs.soldier_env import GENICHIRO_ACTION_VOCAB
+        if obs.ndim!=2 or obs.shape[1]!=48:return None
+        return obs[:,perilous_obs_indices(GENICHIRO_ACTION_VOCAB)].sum(1,keepdim=True).clamp(max=1.)
+
+    def _bias(self,logits):
+        mask=getattr(self,'_mask',None)
+        if mask is None:return logits
+        bonus=torch.zeros(logits.shape[1],device=logits.device)
+        for action,value in self.LOGIT_BONUS.items():bonus[action]=value
+        return logits+mask.to(logits.dtype)*bonus
+
+    def _get_action_dist_from_latent(self,latent_pi):
+        return self.action_dist.proba_distribution(action_logits=self._bias(self.action_net(latent_pi)))
+
+    def forward(self,obs,deterministic=False):
+        self._mask=self._perilous_mask(obs)
+        return super().forward(obs,deterministic)
+
+    def evaluate_actions(self,obs,actions):
+        self._mask=self._perilous_mask(obs)
+        return super().evaluate_actions(obs,actions)
+
+    def get_distribution(self,obs):
+        self._mask=self._perilous_mask(obs)
+        return super().get_distribution(obs)
+
+
 def stabilize_actor(model,observations,probabilities,*,target_kl=.03,steps=16,learning_rate=2.5e-5,seed=0):
     """Restore a bounded soft prior on recorded non-grab contexts only.
 

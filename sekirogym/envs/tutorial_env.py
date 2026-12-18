@@ -14,6 +14,7 @@ import sys
 import threading
 import time
 from pathlib import Path
+import numpy as np
 from sekirogym.game import SekiroMemory
 from sekirogym.game.memory import find_pid
 from .soldier_env import SoldierEnv, _Track, _dist, _P
@@ -139,7 +140,8 @@ class TutorialGuard:
 
 class TutorialGenichiroEnv(SoldierEnv):
     def __init__(self,target='genichiro_tutorial',practice_lives=1,reward_mode='legacy',
-                 guard_support=False,guard_mode='idle',diagnostics_path=None,optimizer_pause='menu',**kwargs):
+                 guard_support=False,guard_mode='idle',diagnostics_path=None,optimizer_pause='menu',
+                 life2_start_fraction=0.,life2_hp_range=(.25,.8),perilous_bonus=0.,**kwargs):
         if reward_mode not in ('legacy','net-posture','engagement'):raise ValueError('Unknown reward mode')
         self.reward_mode=reward_mode
         self.guard_support=guard_support
@@ -158,6 +160,14 @@ class TutorialGenichiroEnv(SoldierEnv):
         self.pad.trace_enabled=bool(self.diagnostics_path)
         if practice_lives not in (1,2): raise ValueError('Practice lives must be 1 or 2')
         self.lives=practice_lives
+        if not 0<=life2_start_fraction<=1:raise ValueError('life2_start_fraction must be in [0, 1]')
+        if life2_start_fraction and practice_lives!=2:raise ValueError('Second-life starts need practice_lives=2')
+        low,high=life2_hp_range
+        if not self.loss_hp_fraction<low<=high<=1:raise ValueError('Second-life HP range must be above the loss threshold')
+        self.life2_start_fraction,self.life2_hp_range=float(life2_start_fraction),(low,high)
+        self.life2_rng=np.random.default_rng()
+        from sekirogym.envs.perilous import PerilousTracker
+        self.perilous=PerilousTracker(perilous_bonus)
         self.guardian=None
         self.menu_paused=False
         self.combat_ready=False
@@ -531,13 +541,26 @@ class TutorialGenichiroEnv(SoldierEnv):
         cur=self._ensure_reset_lock(self._read())
         self.guardian.outcome=None
         self.guardian.terminal_player=None
-        self.guardian.life_events=0
+        fraction=getattr(self,'life2_start_fraction',0.)
+        start_in_life2=fraction>0 and self.life2_rng.random()<fraction
+        self.guardian.life_events=1 if start_in_life2 else 0
         self.guardian.break_armed=True
         self.guardian.rearm_since=None
         self.guardian.protected=False
         self.episode+=1; self.verified_resets+=1
         self.episode_id=time.monotonic_ns()
         self.life,self.steps,self.last_action=1,0,0
+        self.start_life=1
+        if start_in_life2:
+            # First life counted as taken; the Wolf enters it hurt, as in real fights.
+            fraction=float(self.life2_rng.uniform(*self.life2_hp_range))
+            if not self.game.set_hp_posture(self.game.player_ins(),max(2,int(fraction*cur[0].hp_max)),cur[0].posture_max):
+                raise RuntimeError('Second-life start HP write failed')
+            time.sleep(.05)
+            cur=self._read()
+            if not cur[0] or cur[0].hp>fraction*cur[0].hp_max+2:raise RuntimeError('Second-life start HP not applied')
+            self.life=self.start_life=2
+        if getattr(self,'perilous',None):self.perilous.reset()
         self.t_track,self.o_track=_Track(),_Track()
         self.ep_return,self.ep_start=0.,time.time()
         self.prev=cur; self.t_next=time.perf_counter()+self.dt
@@ -621,6 +644,9 @@ class TutorialGenichiroEnv(SoldierEnv):
             if tg.attacking:
                 self.attack_steps+=1
                 self.known_attack_steps+=int(tg.action_id%100000000 in self.action_vocab)
+            perilous=getattr(self,'perilous',None)
+            bonus=perilous.update(tg.action_id%100_000_000,components['took_hp'],int(action),components['distance']) if perilous else 0.
+            shaped+=bonus;info['perilous_bonus']=bonus
             reward+=shaped+.002
             combat_part=shaped
             self.reward_audit['posture_credit']+=6*components['dealt_post']
@@ -655,7 +681,9 @@ class TutorialGenichiroEnv(SoldierEnv):
             self.guardian.protected=True; self.pad.release_all()
             info.update(result=outcome,episode=self.episode,ep_return=self.ep_return,ep_steps=self.steps,
                         episode_id=getattr(self,'episode_id',self.episode),
-                        ep_seconds=time.time()-self.ep_start,lives_taken=self.guardian.life_events,recoveries=self.recoveries)
+                        ep_seconds=time.time()-self.ep_start,lives_taken=self.guardian.life_events,recoveries=self.recoveries,
+                        start_life=getattr(self,'start_life',1),
+                        perilous=dict(self.perilous.stats) if getattr(self,'perilous',None) else None)
             info.update(action_counts=self.action_counts,lock_fraction=self.locked_steps/max(1,self.steps),
                         engaged_fraction=self.engaged_steps/max(1,self.steps),combat_totals=self.combat_totals,
                         attack_id_coverage=self.known_attack_steps/max(1,self.attack_steps))
