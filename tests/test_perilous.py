@@ -79,6 +79,10 @@ class PerilousPolicyTests(unittest.TestCase):
         self.assertAlmostEqual(np.log(after[JUMP] / after[GUARD]) - np.log(before[JUMP] / before[GUARD]), 4.5, places=4)
         self.assertAlmostEqual(np.log(after[DODGE] / after[GUARD]) - np.log(before[DODGE] / before[GUARD]), 3.5, places=4)
 
+    def test_bias_only_in_first_tenths_of_a_second(self):
+        late = np.zeros((1, 48), np.float32); late[0, 12] = 1; late[0, 7] = .5   # 1 s into the attack
+        np.testing.assert_allclose(self.probs(self.plain, late), self.probs(self.biased, late), atol=1e-6)
+
     def test_training_log_probs_match_sampling_distribution(self):
         import torch
         obs = np.zeros((4, 48), np.float32); obs[:2, 9] = 1

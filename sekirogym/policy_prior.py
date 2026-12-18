@@ -21,12 +21,16 @@ class PerilousExplorationPolicy(ActorCriticPolicy):
     learn to cancel it. No parameters are added, so existing checkpoints load unchanged.
     """
     LOGIT_BONUS={4:3.5,9:4.5}   # dodge, jump: about 5-7% each from ~0.1% in v23_final
+    # Observation 7 is seconds since the boss action started / 2. Only evasions in the first
+    # 0.3 s avoided perilous attacks in practice; later ones were hit and taught "evading is bad".
+    EARLY_TIMER=.15
 
     def _perilous_mask(self,obs):
         from sekirogym.envs.perilous import perilous_obs_indices
         from sekirogym.envs.soldier_env import GENICHIRO_ACTION_VOCAB
         if obs.ndim!=2 or obs.shape[1]!=48:return None
-        return obs[:,perilous_obs_indices(GENICHIRO_ACTION_VOCAB)].sum(1,keepdim=True).clamp(max=1.)
+        perilous=obs[:,perilous_obs_indices(GENICHIRO_ACTION_VOCAB)].sum(1,keepdim=True).clamp(max=1.)
+        return perilous*(obs[:,7:8]<=self.EARLY_TIMER).to(obs.dtype)
 
     def _bias(self,logits):
         mask=getattr(self,'_mask',None)
