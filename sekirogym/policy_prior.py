@@ -24,7 +24,9 @@ class PerilousExplorationPolicy(ActorCriticPolicy):
     # Observation 7 is seconds since the boss action started / 2. Each perilous attack hits at a
     # fixed time (trace, Dec 18: 3025 at 0.6 s, 3022 at 0.7-0.8 s, 3062 at 0.9 s); evading earlier
     # is over before the blade arrives. Explore only in the 0.3 s before the typical hit.
-    WINDOWS={3025:(.3,.5),3022:(.4,.6),3062:(.6,.8)}   # seconds after the attack starts
+    # 3025 is left out: it tracked side-dodges and jumps at every tick (12 of 12 hit at 0.4-0.6 s
+    # over all traces); a deflect at 0.2-0.6 s is the best of the available actions.
+    WINDOWS={3022:(.4,.6),3062:(.6,.8)}   # seconds after the attack starts
 
     def _perilous_mask(self,obs):
         from sekirogym.envs.perilous import OBS_ONEHOT_OFFSET

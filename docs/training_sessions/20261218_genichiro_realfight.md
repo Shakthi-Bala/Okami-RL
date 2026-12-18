@@ -87,3 +87,28 @@ because the evasion ended before the blade arrived. 3022 hits at 0.7–0.8 s and
 **Change (commit after 96ff756):** the exploration bias now applies per attack in the 0.3 s before
 its typical hit: 3025 0.3–0.5 s, 3022 0.4–0.6 s, 3062 0.6–0.8 s. Takes effect at the next
 trainer restart (about 08:55 Eastern).
+
+### 3025 tracks every evasion; deflect is its best answer
+
+Per-attack windows, first 61 perilous attacks near the Wolf: 13 evaded, 24 hit (39%). Evasions now
+work against 3022 (0 of 6 hit, against 2 of 5 without) but not against 3025: side-dodges and jumps
+at every tick from 0.1 to 0.5 s were hit 13 of 17 times. The side-dodge does move the Wolf about
+1.5 m sideways in 0.5 s (a jump moves him 0.7 m back), so the attack tracks the step. Over all
+traces (v15–v18, v26; 538 cases of 3025 within 6 m), by the last fresh deflect press before the hit:
+
+| Last deflect press | Cases | Hit |
+|---|---:|---:|
+| 0.2 s | 33 | 58% |
+| 0.3 s | 58 | 62% |
+| 0.4 s | 89 | 67% |
+| 0.5 s | 136 | 62% |
+| 0.6 s | 131 | 66% |
+| no deflect press | 59 | 76% |
+| dodge or jump at 0.4–0.6 s | 12 | 100% |
+
+About 30% of deflect presses cost posture but no HP, so the attack is blockable (a thrust, not
+a sweep), but the Wolf has no Mikiri Counter in this fight. At 10 decisions per second no action
+here beats 3025 reliably.
+
+**Change:** 3025 is removed from the exploration windows (the bias pushed it toward its worst
+option). 3022 and 3062 keep theirs. Takes effect at the next trainer restart (about 10:35 Eastern).

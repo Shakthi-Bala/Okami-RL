@@ -72,7 +72,7 @@ class PerilousPolicyTests(unittest.TestCase):
 
     def test_bias_only_during_perilous_attacks(self):
         normal = np.zeros((1, 48), np.float32); normal[0, 9 + GENICHIRO_ACTION_VOCAB.index(3006)] = 1
-        perilous = np.zeros((1, 48), np.float32); perilous[0, 12] = 1; perilous[0, 7] = .2   # 3025, 0.4 s in
+        perilous = np.zeros((1, 48), np.float32); perilous[0, 9] = 1; perilous[0, 7] = .25   # 3022, 0.5 s in
         np.testing.assert_allclose(self.probs(self.plain, normal), self.probs(self.biased, normal), atol=1e-6)
         before, after = self.probs(self.plain, perilous)[0], self.probs(self.biased, perilous)[0]
         # Odds against guard rise by exactly the logit bonus (e^4.5 jump, e^3.5 dodge).
@@ -80,7 +80,7 @@ class PerilousPolicyTests(unittest.TestCase):
         self.assertAlmostEqual(np.log(after[DODGE] / after[GUARD]) - np.log(before[DODGE] / before[GUARD]), 3.5, places=4)
 
     def test_bias_only_in_window_before_the_hit(self):
-        for column, seconds, expected in ((12, .1, False), (12, .4, True), (12, .9, False),
+        for column, seconds, expected in ((12, .1, False), (12, .4, False), (12, .9, False),
                                           (9, .5, True), (9, .2, False), (18, .7, True), (18, .4, False)):
             obs = np.zeros((1, 48), np.float32); obs[0, column] = 1; obs[0, 7] = seconds / 2
             same = np.allclose(self.probs(self.plain, obs), self.probs(self.biased, obs), atol=1e-6)
