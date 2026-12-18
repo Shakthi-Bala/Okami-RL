@@ -89,5 +89,30 @@ class PerilousPolicyTests(unittest.TestCase):
         np.testing.assert_allclose(log_prob.numpy(), expected.numpy(), atol=1e-6)
 
 
+class SideDodgeTests(unittest.TestCase):
+    def apply(self, side_dodge):
+        from sekirogym.envs.soldier_env import SoldierEnv, ACTIONS
+        events = []
+
+        class Pad:
+            def move(self, x, y): events.append(('move', x, y))
+            def tap(self, button, *a): events.append(('tap', button))
+            def press(self, button): events.append(('press', button))
+            def release(self, button): events.append(('release', button))
+
+        env = SoldierEnv.__new__(SoldierEnv)
+        env.pad, env.side_dodge, env.deflect_hold = Pad(), side_dodge, False
+        env._apply(ACTIONS.index('dodge'))
+        return events
+
+    def test_default_dodge_is_neutral_backstep(self):
+        events = self.apply(False)
+        self.assertEqual(events[-2:], [('move', 0.0, 0.0), ('tap', 'dodge')])
+
+    def test_side_dodge_holds_stick_sideways_before_press(self):
+        events = self.apply(True)
+        self.assertEqual(events[-2:], [('move', 1.0, 0.0), ('tap', 'dodge')])
+
+
 if __name__ == '__main__':
     unittest.main()

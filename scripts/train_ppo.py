@@ -317,6 +317,7 @@ def main() -> None:
     ap.add_argument('--prior-data',type=Path,help='Soft policy probabilities on recorded non-grab contexts')
     ap.add_argument('--life2-start-fraction',type=float,default=0.,help='Share of resets that start in the boss second life (needs --practice-lives 2)')
     ap.add_argument('--perilous-bonus',type=float,default=0.,help='Reward for evading a perilous attack unhurt with dodge/jump')
+    ap.add_argument('--side-dodge',action='store_true',help='Dodge = side-step (stick right + dodge), saved on the model')
     ap.add_argument('--perilous-explore',action='store_true',help='Policy adds dodge/jump logit bonus while a perilous attack is observed')
     args = ap.parse_args()
     if args.history_length > 1 and args.imitation_data:
@@ -388,6 +389,8 @@ def main() -> None:
     # Keep deflect-hold if the warm-start model already uses it.
     model.sekiro_deflect_hold=bool(args.deflect_hold or getattr(model,'sekiro_deflect_hold',False))
     env.deflect_hold=model.sekiro_deflect_hold
+    model.sekiro_side_dodge=bool(args.side_dodge or getattr(model,'sekiro_side_dodge',False))
+    env.side_dodge=model.sekiro_side_dodge
     (run_dir/'controller_contract.json').write_text(json.dumps(dict(guard_support=args.guard_support,
         history_length=args.history_length,
         grab_feature=args.grab_feature,
@@ -397,7 +400,7 @@ def main() -> None:
         optimizer_pause=args.optimizer_pause or ('process' if args.guard_support else 'menu'),
         practice_reset_pause=args.optimizer_pause or ('process' if args.guard_support else 'menu'),
         deathblow_assist_in_real_evaluation=args.guard_support,
-        deflect_hold=model.sekiro_deflect_hold,
+        deflect_hold=model.sekiro_deflect_hold,side_dodge=model.sekiro_side_dodge,
         label='hybrid scripted defense assistance' if args.guard_support else 'learned policy'),indent=2))
     hooks = Hooks(env, tracker, run_dir, time.time() + args.hours * 3600, imitation_data=args.imitation_data,prior_data=args.prior_data)
     try:
