@@ -1,0 +1,48 @@
+# Genichiro session — December 18, 2026 (train for the real fight)
+
+Budget: until 2 PM Eastern (19:00 UTC). This session carries out the plan written at the end of
+[December 17](20261217_genichiro_long_sampled.md): change the practice setup before training again.
+
+## Analysis before any change
+
+From the December 16–17 real-fight recordings (89 fights, 360 hits on the Wolf):
+
+- **Hit sizes:** max 192 HP, 95th percentile 144 (Wolf max 320). The Wolf dies after about 4 hits.
+- **Second-life entries:** the Wolf's HP when Genichiro rose for life 2 was 256, 96, 16 and 160.
+- **Perilous attacks:** video frames at the start of the most damaging attacks show the red 危
+  kanji on **3025, 3022 and 3062**; 3065, 3006 and 3068 are normal (deflect sparks). The three
+  perilous attacks caused 122 of the 360 hits and, at 80–123 HP per hit, about half of all damage.
+- **The policy can't answer them:** at perilous-attack states, `v23_final.zip` picks jump with
+  p ≈ 0.0003 and dodge with p ≈ 0.002 (jump logit 7.4 below the top action). A reward alone would
+  practically never be discovered.
+- **Practice deaths:** 0 deaths and 0 story exits in 733 practice losses at the 35% threshold
+  (the guardian refills within 5 ms), so a much lower threshold is safe to try.
+
+## Changes (commit e084350, 9 new tests, 130 pass)
+
+1. **Train for the real fight:** practice losses at 5% Wolf HP (`--loss-hp-fraction .05`) instead
+   of 35%, so episodes cover the whole HP bar.
+2. **Practice the second life:** `--life2-start-fraction .5` with `--practice-lives 2`. Half of the
+   resets count Genichiro's first life as taken and set the Wolf to a random 25–80% HP; the other
+   half are full two-life episodes. A practice win needs the remaining life(s).
+3. **Perilous attacks:**
+   - `--perilous-bonus .3`: reward when a perilous attack that started within 6 m ends with no HP
+     lost and a dodge or jump used (`sekirogym/envs/perilous.py`).
+   - `--perilous-explore`: `PerilousExplorationPolicy` adds +4.5 to the jump logit and +3.5 to the
+     dodge logit only while a perilous attack ID is observed. It adds no parameters, so `v23_final`
+     loads unchanged; on real-fight perilous states its jump/dodge probabilities rise to 4.5% / 5.2%.
+     The bias is part of the policy (PPO log-probabilities stay consistent) and the network can
+     learn to cancel it.
+
+## v26
+
+`ppo_genichiro_realfight_v26`, from `runs/genichiro_20261217/v23_final.zip`, sampled policy,
+entropy 0.02, learning rate 1.25e-5, 180 s episodes, 90 s engagement checks, no plateau gate.
+Training 09:30–17:20 UTC, then a sampled real comparison against `v23_final.zip`: two batches of
+5 + 5 alternating fights (seeds 20261181, 20261182), finishing before 19:00 UTC. Judged on real
+fights only. Pre-fight save verified before start (`d6f2a39f…`).
+
+First episode: ran to the 5% threshold with no death or story exit; 3 jumps and 6 dodges in 215
+steps (v23 in real fights: 0.0% jump, 0.3% dodge).
+
+## Progress
