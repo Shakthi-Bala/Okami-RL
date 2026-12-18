@@ -1,0 +1,125 @@
+import unittest
+
+import numpy as np
+
+from sekirogym.envs.perilous import PERILOUS_ATTACKS, PerilousTracker, perilous_obs_indices
+from sekirogym.envs.soldier_env import GENICHIRO_ACTION_VOCAB
+
+DODGE, JUMP, GUARD = 4, 9, 3
+
+
+class PerilousTrackerTests(unittest.TestCase):
+    def run_attack(self, ticks, distance=3.0, bonus=.3):
+        tracker = PerilousTracker(bonus)
+        total = 0.
+        for action_id, took_hp, action in ticks:
+            total += tracker.update(action_id, took_hp, action, distance)
+        return total, tracker.stats
+
+    def test_evaded_unhurt_pays_bonus(self):
+        total, stats = self.run_attack([(3025, 0, GUARD), (3025, 0, JUMP), (3025, 0, GUARD), (3000, 0, GUARD)])
+        self.assertAlmostEqual(total, .3)
+        self.assertEqual(stats, dict(seen=1, evaded=1, hit=0))
+
+    def test_hit_pays_nothing_even_after_evasion(self):
+        total, stats = self.run_attack([(3022, 0, DODGE), (3022, .3, GUARD), (3000, 0, GUARD)])
+        self.assertEqual(total, 0.)
+        self.assertEqual(stats['hit'], 1)
+
+    def test_damage_on_closing_tick_counts_as_hit(self):
+        total, stats = self.run_attack([(3062, 0, JUMP), (3000, .2, GUARD)])
+        self.assertEqual(total, 0.)
+        self.assertEqual(stats['hit'], 1)
+
+    def test_no_evasion_pays_nothing(self):
+        total, _ = self.run_attack([(3025, 0, GUARD), (3000, 0, GUARD)])
+        self.assertEqual(total, 0.)
+
+    def test_far_attack_is_ignored(self):
+        total, stats = self.run_attack([(3025, 0, JUMP), (3000, 0, GUARD)], distance=9.)
+        self.assertEqual(total, 0.)
+        self.assertEqual(stats['seen'], 0)
+
+    def test_normal_attacks_are_ignored(self):
+        total, stats = self.run_attack([(3006, 0, JUMP), (3000, 0, GUARD)])
+        self.assertEqual((total, stats['seen']), (0., 0))
+
+    def test_obs_indices_match_vocab(self):
+        self.assertEqual(perilous_obs_indices(GENICHIRO_ACTION_VOCAB), [9, 12, 18])
+        self.assertEqual(len(PERILOUS_ATTACKS), 3)
+
+
+class PerilousPolicyTests(unittest.TestCase):
+    def setUp(self):
+        import gymnasium as gym
+        from stable_baselines3 import PPO
+        from sekirogym.policy_prior import PerilousExplorationPolicy
+
+        class Box48(gym.Env):
+            observation_space = gym.spaces.Box(-1., 1., (48,), np.float32)
+            action_space = gym.spaces.Discrete(10)
+            def reset(self, *, seed=None, options=None): return np.zeros(48, np.float32), {}
+            def step(self, action): return np.zeros(48, np.float32), 0., True, False, {}
+
+        self.plain = PPO('MlpPolicy', Box48(), seed=0, device='cpu')
+        self.biased = PPO(PerilousExplorationPolicy, Box48(), seed=0, device='cpu')
+        self.biased.policy.load_state_dict(self.plain.policy.state_dict())
+
+    def probs(self, model, obs):
+        import torch
+        with torch.no_grad():
+            return model.policy.get_distribution(torch.tensor(obs)).distribution.probs.numpy()
+
+    def test_bias_only_during_perilous_attacks(self):
+        normal = np.zeros((1, 48), np.float32); normal[0, 9 + GENICHIRO_ACTION_VOCAB.index(3006)] = 1
+        perilous = np.zeros((1, 48), np.float32); perilous[0, 9] = 1; perilous[0, 7] = .25   # 3022, 0.5 s in
+        np.testing.assert_allclose(self.probs(self.plain, normal), self.probs(self.biased, normal), atol=1e-6)
+        before, after = self.probs(self.plain, perilous)[0], self.probs(self.biased, perilous)[0]
+        # Odds against guard rise by exactly the logit bonus (e^4.5 jump, e^3.5 dodge).
+        self.assertAlmostEqual(np.log(after[JUMP] / after[GUARD]) - np.log(before[JUMP] / before[GUARD]), 4.5, places=4)
+        self.assertAlmostEqual(np.log(after[DODGE] / after[GUARD]) - np.log(before[DODGE] / before[GUARD]), 3.5, places=4)
+
+    def test_bias_only_in_window_before_the_hit(self):
+        for column, seconds, expected in ((12, .1, False), (12, .4, False), (12, .9, False),
+                                          (9, .5, True), (9, .2, False), (18, .7, True), (18, .4, False)):
+            obs = np.zeros((1, 48), np.float32); obs[0, column] = 1; obs[0, 7] = seconds / 2
+            same = np.allclose(self.probs(self.plain, obs), self.probs(self.biased, obs), atol=1e-6)
+            self.assertEqual(not same, expected, (column, seconds))
+
+    def test_training_log_probs_match_sampling_distribution(self):
+        import torch
+        obs = np.zeros((4, 48), np.float32); obs[:2, 9] = 1; obs[:, 7] = .25
+        actions = torch.tensor([JUMP, DODGE, JUMP, GUARD])
+        with torch.no_grad():
+            _, log_prob, _ = self.biased.policy.evaluate_actions(torch.tensor(obs), actions)
+            expected = self.biased.policy.get_distribution(torch.tensor(obs)).log_prob(actions)
+        np.testing.assert_allclose(log_prob.numpy(), expected.numpy(), atol=1e-6)
+
+
+class SideDodgeTests(unittest.TestCase):
+    def apply(self, side_dodge):
+        from sekirogym.envs.soldier_env import SoldierEnv, ACTIONS
+        events = []
+
+        class Pad:
+            def move(self, x, y): events.append(('move', x, y))
+            def tap(self, button, *a): events.append(('tap', button))
+            def press(self, button): events.append(('press', button))
+            def release(self, button): events.append(('release', button))
+
+        env = SoldierEnv.__new__(SoldierEnv)
+        env.pad, env.side_dodge, env.deflect_hold = Pad(), side_dodge, False
+        env._apply(ACTIONS.index('dodge'))
+        return events
+
+    def test_default_dodge_is_neutral_backstep(self):
+        events = self.apply(False)
+        self.assertEqual(events[-2:], [('move', 0.0, 0.0), ('tap', 'dodge')])
+
+    def test_side_dodge_holds_stick_sideways_before_press(self):
+        events = self.apply(True)
+        self.assertEqual(events[-2:], [('move', 1.0, 0.0), ('tap', 'dodge')])
+
+
+if __name__ == '__main__':
+    unittest.main()

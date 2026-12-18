@@ -76,6 +76,7 @@ def fight(env, model, folder, seconds, assisted, deterministic=True):
     from sekirogym.hybrid import guard_idle_action
     guard_support=bool(getattr(model,'sekiro_guard_support',False))
     env.deflect_hold=bool(getattr(model,'sekiro_deflect_hold',False))  # controller contract, not assistance
+    env.side_dodge=bool(getattr(model,'sekiro_side_dodge',False))
     assisted=assisted or bool(getattr(model,'sekiro_deathblow_assist',False))
 
     # reset() prepares protected combat; the loop below runs the fight without step().
@@ -227,6 +228,7 @@ def main():
                         history_length=int(getattr(model,'sekiro_history_length',1)),
                         grab_feature=bool(getattr(model,'sekiro_grab_feature',False)),
                         deflect_hold=bool(getattr(model,'sekiro_deflect_hold',False)),
+                        side_dodge=bool(getattr(model,'sekiro_side_dodge',False)),
                         temperature=getattr(model.policy,'temperature',1.),
                         guard_mode=getattr(model,'sekiro_guard_mode','idle'),
                         deathblow_assist=args.deathblow_assist or bool(getattr(model,'sekiro_deathblow_assist',False)))

@@ -67,6 +67,7 @@ def main():
             env.action_vocab=tuple(getattr(model,'sekiro_action_vocab',ACTION_VOCAB)) if model else GENICHIRO_ACTION_VOCAB
             env.guard_support=bool(getattr(model,'sekiro_guard_support',False))
             env.deflect_hold=bool(getattr(model,'sekiro_deflect_hold',False))
+            env.side_dodge=bool(getattr(model,'sekiro_side_dodge',False))
             env.guard_mode=getattr(model,'sekiro_guard_mode','idle')
             env.diagnostics_path=args.output/f'controller_{len(rows)+1}_trace.jsonl' if args.trace else None
             env.pad.trace_enabled=args.trace

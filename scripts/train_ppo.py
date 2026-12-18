@@ -315,6 +315,10 @@ def main() -> None:
     ap.add_argument('--grab-feature',action='store_true',help='Add the verified tutorial 4100 grab/clinch indicator')
     ap.add_argument('--deflect-hold',action='store_true',help='Deflect = fresh guard press that stays held (no 60 ms tap release)')
     ap.add_argument('--prior-data',type=Path,help='Soft policy probabilities on recorded non-grab contexts')
+    ap.add_argument('--life2-start-fraction',type=float,default=0.,help='Share of resets that start in the boss second life (needs --practice-lives 2)')
+    ap.add_argument('--perilous-bonus',type=float,default=0.,help='Reward for evading a perilous attack unhurt with dodge/jump')
+    ap.add_argument('--side-dodge',action='store_true',help='Dodge = side-step (stick right + dodge), saved on the model')
+    ap.add_argument('--perilous-explore',action='store_true',help='Policy adds dodge/jump logit bonus while a perilous attack is observed')
     args = ap.parse_args()
     if args.history_length > 1 and args.imitation_data:
         ap.error('History policies need sequence demonstrations; single-frame imitation data is incompatible')
@@ -330,7 +334,8 @@ def main() -> None:
     try:
         tutorial_options=dict(practice_lives=args.practice_lives,loss_hp_fraction=args.loss_hp_fraction,
                               reward_mode=args.reward_mode,guard_support=args.guard_support,guard_mode=args.guard_mode,
-                              diagnostics_path=run_dir/'combat_trace.jsonl' if args.guard_support or args.history_length>1 or args.grab_feature else None,
+                              life2_start_fraction=args.life2_start_fraction,perilous_bonus=args.perilous_bonus,
+                              diagnostics_path=run_dir/'combat_trace.jsonl' if args.guard_support or args.history_length>1 or args.grab_feature or args.perilous_explore else None,
                               optimizer_pause=args.optimizer_pause or ('process' if args.guard_support else 'menu')) if tracker.practice else {}
         env = env_class(target=args.target, max_seconds=args.max_seconds, on_episode_end=tracker.on_episode_end,**tutorial_options)
         from sekirogym.observation_history import configure_history
@@ -346,6 +351,9 @@ def main() -> None:
     target_kl = target_kl or None
     training_options=dict(n_steps=args.n_steps,gamma=args.gamma,ent_coef=args.ent_coef,
                           learning_rate=args.learning_rate,target_kl=target_kl)
+    if args.perilous_explore:
+        from sekirogym.policy_prior import PerilousExplorationPolicy
+        training_options['custom_objects']=dict(policy_class=PerilousExplorationPolicy)
     if not latest.exists() and (args.init_checkpoint or args.init_from):
         initial=args.init_checkpoint or ROOT/'runs'/args.init_from/'latest.zip'
         model = PPO.load(initial,env=env,device='cpu',**training_options)
@@ -357,10 +365,12 @@ def main() -> None:
         model = PPO("MlpPolicy", env, n_steps=args.n_steps, batch_size=128, n_epochs=10, gamma=args.gamma, gae_lambda=0.95,
                     ent_coef=args.ent_coef, learning_rate=args.learning_rate, policy_kwargs=dict(net_arch=[128, 128]), device="cpu",
                     target_kl=target_kl, verbose=0)
-    (run_dir/'optimizer_config.json').write_text(json.dumps(dict(training_options, batch_size=model.batch_size,
+    (run_dir/'optimizer_config.json').write_text(json.dumps(dict({k:v for k,v in training_options.items() if k!='custom_objects'},
+        perilous_explore=args.perilous_explore, batch_size=model.batch_size,
                                                               n_epochs=model.n_epochs), indent=2))
     print(f'[train] PPO target KL: {target_kl}; optimization diagnostics enabled', flush=True)
-    (run_dir/'reward_config.json').write_text(json.dumps(dict(mode=args.reward_mode,posture_damage_weight=6,
+    (run_dir/'reward_config.json').write_text(json.dumps(dict(mode=args.reward_mode,perilous_bonus=args.perilous_bonus,
+        life2_start_fraction=args.life2_start_fraction,posture_damage_weight=6,
         hp_damage_weight=8,hp_loss_weight=4,posture_recovery_penalty=args.reward_mode in ('net-posture','engagement'),
         terminal_hp_before_refill=True,disengagement_weight=.08 if args.reward_mode=='engagement' else .015,
         disengagement_limit_ticks=30 if args.reward_mode=='engagement' else None),indent=2))
@@ -379,6 +389,8 @@ def main() -> None:
     # Keep deflect-hold if the warm-start model already uses it.
     model.sekiro_deflect_hold=bool(args.deflect_hold or getattr(model,'sekiro_deflect_hold',False))
     env.deflect_hold=model.sekiro_deflect_hold
+    model.sekiro_side_dodge=bool(args.side_dodge or getattr(model,'sekiro_side_dodge',False))
+    env.side_dodge=model.sekiro_side_dodge
     (run_dir/'controller_contract.json').write_text(json.dumps(dict(guard_support=args.guard_support,
         history_length=args.history_length,
         grab_feature=args.grab_feature,
@@ -388,7 +400,7 @@ def main() -> None:
         optimizer_pause=args.optimizer_pause or ('process' if args.guard_support else 'menu'),
         practice_reset_pause=args.optimizer_pause or ('process' if args.guard_support else 'menu'),
         deathblow_assist_in_real_evaluation=args.guard_support,
-        deflect_hold=model.sekiro_deflect_hold,
+        deflect_hold=model.sekiro_deflect_hold,side_dodge=model.sekiro_side_dodge,
         label='hybrid scripted defense assistance' if args.guard_support else 'learned policy'),indent=2))
     hooks = Hooks(env, tracker, run_dir, time.time() + args.hours * 3600, imitation_data=args.imitation_data,prior_data=args.prior_data)
     try:

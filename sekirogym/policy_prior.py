@@ -14,6 +14,54 @@ class TemperaturePolicy(ActorCriticPolicy):
         return self.action_dist.proba_distribution(action_logits=self.action_net(latent_pi)/self.temperature)
 
 
+class PerilousExplorationPolicy(ActorCriticPolicy):
+    """Adds a fixed bonus to the dodge and jump logits while a perilous attack is in the observation.
+
+    The bias is part of the policy, so PPO's log-probabilities stay consistent; the network can
+    learn to cancel it. No parameters are added, so existing checkpoints load unchanged.
+    """
+    LOGIT_BONUS={4:3.5,9:4.5}   # dodge, jump: about 5-7% each from ~0.1% in v23_final
+    # Observation 7 is seconds since the boss action started / 2. Each perilous attack hits at a
+    # fixed time (trace, Dec 18: 3025 at 0.6 s, 3022 at 0.7-0.8 s, 3062 at 0.9 s); evading earlier
+    # is over before the blade arrives. Explore only in the 0.3 s before the typical hit.
+    # 3025 is left out: it tracked side-dodges and jumps at every tick (12 of 12 hit at 0.4-0.6 s
+    # over all traces); a deflect at 0.2-0.6 s is the best of the available actions.
+    WINDOWS={3022:(.4,.6),3062:(.6,.8)}   # seconds after the attack starts
+
+    def _perilous_mask(self,obs):
+        from sekirogym.envs.perilous import OBS_ONEHOT_OFFSET
+        from sekirogym.envs.soldier_env import GENICHIRO_ACTION_VOCAB
+        if obs.ndim!=2 or obs.shape[1]!=48:return None
+        seconds=obs[:,7:8]*2
+        mask=torch.zeros_like(seconds)
+        for attack,(low,high) in self.WINDOWS.items():
+            column=OBS_ONEHOT_OFFSET+GENICHIRO_ACTION_VOCAB.index(attack)
+            mask=mask+obs[:,column:column+1]*((seconds>=low-1e-3)&(seconds<=high+1e-3)).to(obs.dtype)
+        return mask.clamp(max=1.)
+
+    def _bias(self,logits):
+        mask=getattr(self,'_mask',None)
+        if mask is None:return logits
+        bonus=torch.zeros(logits.shape[1],device=logits.device)
+        for action,value in self.LOGIT_BONUS.items():bonus[action]=value
+        return logits+mask.to(logits.dtype)*bonus
+
+    def _get_action_dist_from_latent(self,latent_pi):
+        return self.action_dist.proba_distribution(action_logits=self._bias(self.action_net(latent_pi)))
+
+    def forward(self,obs,deterministic=False):
+        self._mask=self._perilous_mask(obs)
+        return super().forward(obs,deterministic)
+
+    def evaluate_actions(self,obs,actions):
+        self._mask=self._perilous_mask(obs)
+        return super().evaluate_actions(obs,actions)
+
+    def get_distribution(self,obs):
+        self._mask=self._perilous_mask(obs)
+        return super().get_distribution(obs)
+
+
 def stabilize_actor(model,observations,probabilities,*,target_kl=.03,steps=16,learning_rate=2.5e-5,seed=0):
     """Restore a bounded soft prior on recorded non-grab contexts only.
 

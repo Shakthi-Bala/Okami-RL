@@ -319,6 +319,9 @@ class SoldierEnv(gym.Env):
     # If True, deflect presses guard and keeps holding it (the deflect registers on the press), so a
     # mistimed deflect still blocks. False keeps the original 60 ms tap. Saved on models as sekiro_deflect_hold.
     deflect_hold = False
+    # If True, dodge holds the stick sideways first: a side-step instead of a backstep while locked on.
+    # A lunging perilous thrust catches a backstep. Saved on models as sekiro_side_dodge.
+    side_dodge = False
 
     def _apply(self, a: int) -> None:
         name = ACTIONS[a]
@@ -343,6 +346,9 @@ class SoldierEnv(gym.Env):
         elif name == "guard":
             pad.press("guard")
         elif name == "dodge":
+            if self.side_dodge:
+                pad.move(1.0, 0.0)
+                time.sleep(0.02)
             pad.tap("dodge")
         elif name == "jump":
             pad.tap("jump")
