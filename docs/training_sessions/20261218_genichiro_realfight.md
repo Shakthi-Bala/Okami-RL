@@ -112,3 +112,47 @@ here beats 3025 reliably.
 
 **Change:** 3025 is removed from the exploration windows (the bias pushed it toward its worst
 option). 3022 and 3062 keep theirs. Takes effect at the next trainer restart (about 10:35 Eastern).
+
+## End of training
+
+v26 stopped at the 12:20 deadline (17:20 UTC) after **96,443 steps and 346 practice episodes**,
+with **0 practice wins**, no deaths and no story exits at the 5% loss threshold. The supervisor
+restored the pre-fight save (`d6f2a39f…`). `v26_final.zip` = final `latest.zip` (sha256 `7d786bac…`).
+
+**Evaluator fix (commit f3697a7):** the second-life HP check ran even with second-life starts off,
+so `evaluate_tutorial_fight.py` raised `ValueError` in the env constructor. That crash had already
+emptied an earlier 06:38 eval (moved to `runs/genichiro_20261218/stale_0638/`). Fixed a minute
+before today's eval started.
+
+## Real fights: v23_final against v26_final
+
+20 sampled real fights, alternating, two batches of 10 (seeds 20261181 and 20261182); output in
+`runs/genichiro_20261218/v26_real_eval_b{1,2}`. Save restored after both batches.
+
+| Policy | Fights | First deathblows | Mean boss damage | Best | Damage per fight |
+|---|---:|---:|---:|---:|---|
+| `v23_final` | 10 | 0 | 21.0% | 46.3% | 10, 24, 25, 15, 10, 30, 46, 15, 20, 15 |
+| `v26_final` | 10 | 0 | 26.0% | 40.1% | 25, 25, 25, 30, 40, 20, 25, 20, 35, 15 |
+
+Every fight was lost in life 1 (the evaluator labels each as `story_exit_requires_review`; each one
+ended at 1 HP), so there was no deathblow to check on video. Perilous attacks within 6 m:
+v23_final 20 seen, 9 hit (45%); v26_final 19 seen, 10 hit (53%; 3022 1 of 3, 3025 8 of 14).
+
+**Verdict:** v26 is not better than v23_final in real fights. Its 26.0% mean is within the range of
+v23_final's earlier 30 fights (26.7%), and its perilous hit rate did not drop. The best policy is
+still `v23_final` (3 first deathblows in 40 real fights so far).
+
+## What the plan delivered and what is left
+
+1. **Full-HP practice (done):** practice ran to 5% Wolf HP for 346 episodes with no deaths.
+2. **Second-life practice (done):** half of the episodes started in life 2 at 25–80% Wolf HP.
+3. **Unavoidable hits (diagnosed, not fixed):** the top perilous attacks are 3025, 3022 and 3062.
+   3022 can be side-dodged. 3025 (≈70% of perilous attacks) is a thrust that tracks side-dodges,
+   jumps and backsteps; deflect is the best available action and still gets hit about 62% of the time.
+4. **10+ real fights (done):** 10 per policy, no improvement.
+
+**Next session:** the limit against 3025 is timing at 10 decisions per second, not the reward.
+Options, in order of cost: (a) train deflect timing against 3025 specifically (a reward for a
+deflect with no HP loss during 3025); (b) run the controller at 20 Hz so a deflect can land inside
+the parry window; (c) a dodge toward the left as well as the right, to test whether 3025 tracks
+both sides.
