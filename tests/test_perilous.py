@@ -181,12 +181,13 @@ class CounterPolicyTests(unittest.TestCase):
             a, b = logp(plain, column, seconds), logp(counter, column, seconds)
             return (b[action] - b[GUARD]) - (a[action] - a[GUARD])
 
-        self.assertAlmostEqual(gain(12, .35, 2), 2., places=4)      # 3025: deflect
+        self.assertAlmostEqual(gain(12, .4, 2), 2., places=4)       # 3025: deflect
+        self.assertAlmostEqual(gain(12, .3, 2), 0., places=4)       # too early
         self.assertAlmostEqual(gain(12, .35, JUMP), 0., places=4)
         self.assertAlmostEqual(gain(12, .6, 2), 0., places=4)       # outside the window
         self.assertAlmostEqual(gain(9, .5, JUMP), 4.5, places=4)    # 3022: jump
         self.assertAlmostEqual(gain(9, .5, 2), 0., places=4)
-        obs = np.zeros((3, 48), np.float32); obs[:, 12] = 1; obs[:, 7] = .175
+        obs = np.zeros((3, 48), np.float32); obs[:, 12] = 1; obs[:, 7] = .2
         acts = torch.tensor([2, JUMP, GUARD])
         with torch.no_grad():
             _, lp, _ = counter.policy.evaluate_actions(torch.tensor(obs), acts)
