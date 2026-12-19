@@ -1,0 +1,188 @@
+"""Measure which fixed response avoids one Genichiro attack, with exact timing.
+
+A frozen policy fights practice episodes. A memory poller (5 ms) detects the start of the probed
+attack within 6 m, takes over the controller, plays one scripted response at a fixed delay after
+the attack starts, and records whether the Wolf lost HP before the attack ended. Responses rotate
+so each condition gets the same number of trials. Practice only: the guard ends each episode at
+the loss threshold, as in training.
+"""
+import argparse, json, math, sys, threading, time
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT))
+
+# name -> (kind, delay in seconds after the attack starts)
+DEFAULT_CONDITIONS = ('idle@0', 'deflect@.30', 'deflect@.38', 'deflect@.45', 'deflect@.52', 'deflect@.60',
+                      'dodge_left@.35', 'dodge_left@.45', 'dodge_right@.35', 'dodge_right@.45')
+
+
+def parse_condition(text):
+    kind, delay = text.split('@')
+    if kind not in ('idle', 'deflect', 'hold_guard', 'dodge_left', 'dodge_right', 'dodge_back', 'jump'):
+        raise ValueError(f'unknown response {kind!r}')
+    return kind, float(delay)
+
+
+def respond(pad, kind):
+    if kind == 'deflect':
+        pad.tap('guard', .06)
+    elif kind == 'hold_guard':
+        pad.press('guard')
+    elif kind in ('dodge_left', 'dodge_right', 'dodge_back'):
+        pad.move(*{'dodge_left': (-1., 0.), 'dodge_right': (1., 0.), 'dodge_back': (0., 0.)}[kind])
+        time.sleep(.02)
+        pad.tap('dodge')
+    elif kind == 'jump':
+        pad.tap('jump')
+
+
+class Prober:
+    def __init__(self, env, attack, conditions, out, near=6., window=1.6):
+        self.env, self.attack, self.conditions, self.out = env, attack, conditions, out
+        self.near, self.window = near, window
+        self.active = threading.Event()      # set while an episode is running
+        self.busy = threading.Event()        # set while a probe owns the controller
+        self.stop = threading.Event()
+        self.counts = {c: 0 for c in conditions}
+        self.trials = 0
+        self.thread = threading.Thread(target=self._loop, daemon=True)
+        self.thread.start()
+
+    def _read(self):
+        env = self.env
+        me = env.game.read_player()
+        tg = env.game._read_chr(env.target_ins) if getattr(env, 'target_ins', None) else None
+        return me, tg
+
+    def _next_condition(self):
+        return min(self.conditions, key=lambda c: (self.counts[c], self.conditions.index(c)))
+
+    def _loop(self):
+        previous = None
+        while not self.stop.is_set():
+            time.sleep(.005)
+            if not self.active.is_set():
+                previous = None
+                continue
+            try:
+                me, tg = self._read()
+            except Exception:
+                continue
+            if not me or not tg:
+                continue
+            aid = tg.action_id % 100_000_000 if tg.action_id >= 0 else tg.action_id
+            started = aid == self.attack and previous != self.attack
+            previous = aid
+            if started and math.hypot(me.x - tg.x, me.z - tg.z) <= self.near:
+                self._probe(time.perf_counter(), me, tg)
+                previous = self.attack
+
+    def _probe(self, start, me0, tg0):
+        env, pad = self.env, self.env.pad
+        name = self._next_condition()
+        kind, delay = parse_condition(name)
+        original = env._apply
+        env._apply = lambda a: None          # the env loop keeps stepping but sends no input
+        self.busy.set()
+        samples, pressed, ended = [], None, None
+        try:
+            pad.release('guard'); pad.move(0., 0.)
+            while (t := time.perf_counter() - start) < self.window:
+                if pressed is None and t >= delay:
+                    if kind != 'idle':
+                        respond(pad, kind)
+                    pressed = t
+                me, tg = self._read()
+                if me and tg:
+                    aid = tg.action_id % 100_000_000 if tg.action_id >= 0 else tg.action_id
+                    samples.append((round(t, 4), me.hp, me.posture, aid,
+                                    round(math.hypot(me.x - tg.x, me.z - tg.z), 2)))
+                    if ended is None and aid != self.attack:
+                        ended = t
+                    if ended is not None and t > ended + .15:
+                        break
+                time.sleep(.004)
+        finally:
+            pad.release('guard'); pad.move(0., 0.)
+            env._apply = original
+            self.busy.clear()
+        hp_drop = next((s[0] for s in samples if s[1] < me0.hp and (ended is None or s[0] <= ended + .15)), None)
+        posture_drop = next((s[0] for s in samples if s[2] < me0.posture), None)
+        row = dict(condition=name, kind=kind, delay=delay, pressed=pressed, start_distance=round(
+            math.hypot(me0.x - tg0.x, me0.z - tg0.z), 2), hp_before=me0.hp, hp_after=samples[-1][1] if samples else None,
+            hit=hp_drop is not None, hit_time=hp_drop, posture_time=posture_drop, attack_end=ended,
+            episode=getattr(env, 'episode', None), wall_time=time.time(), samples=samples)
+        with self.out.open('a') as f:
+            f.write(json.dumps(row) + '\n')
+        self.counts[name] += 1
+        self.trials += 1
+        print(f'[probe] #{self.trials} {name}: {"HIT" if row["hit"] else "clear"} '
+              f'(hit {hp_drop}, end {ended}, d {row["start_distance"]})', flush=True)
+
+
+def main():
+    ap = argparse.ArgumentParser(description=__doc__)
+    ap.add_argument('--checkpoint', type=Path, required=True)
+    ap.add_argument('--output', type=Path, required=True)
+    ap.add_argument('--attack', type=int, default=3025)
+    ap.add_argument('--conditions', nargs='+', default=list(DEFAULT_CONDITIONS))
+    ap.add_argument('--trials-per-condition', type=int, default=15)
+    ap.add_argument('--loss-hp-fraction', type=float, default=.05)
+    ap.add_argument('--seconds', type=float, default=180)
+    ap.add_argument('--deadline-epoch', type=float, required=True)
+    ap.add_argument('--seed', type=int, default=0)
+    args = ap.parse_args()
+    for c in args.conditions:
+        parse_condition(c)
+
+    from stable_baselines3 import PPO
+    from sekirogym.envs.tutorial_env import TutorialGenichiroEnv
+    from sekirogym.envs.soldier_env import GENICHIRO_ACTION_VOCAB
+    from sekirogym.observation_history import configure_history
+
+    args.output.mkdir(parents=True, exist_ok=True)
+    trials = args.output / 'trials.jsonl'
+    (args.output / 'config.json').write_text(json.dumps(dict(vars(args), checkpoint=str(args.checkpoint),
+                                                             output=str(args.output)), indent=2))
+    model = PPO.load(args.checkpoint, device='cpu')
+    model.set_random_seed(args.seed)
+    env = TutorialGenichiroEnv(practice_lives=2, loss_hp_fraction=args.loss_hp_fraction,
+                               reward_mode='engagement', max_seconds=args.seconds)
+    configure_history(env, int(getattr(model, 'sekiro_history_length', 1)), bool(getattr(model, 'sekiro_grab_feature', False)))
+    env.action_vocab = tuple(getattr(model, 'sekiro_action_vocab', GENICHIRO_ACTION_VOCAB))
+    env.deflect_hold = bool(getattr(model, 'sekiro_deflect_hold', False))
+    env.side_dodge = bool(getattr(model, 'sekiro_side_dodge', False))
+    prober = Prober(env, args.attack, list(args.conditions), trials)
+    target = args.trials_per_condition * len(args.conditions)
+    episodes = 0
+    try:
+        while prober.trials < target:
+            if time.time() > args.deadline_epoch or env.stop_file.exists():
+                print('[probe] deadline or STOP reached', flush=True)
+                break
+            obs, _ = env.reset()
+            episodes += 1
+            prober.active.set()
+            while True:
+                if time.time() > args.deadline_epoch:
+                    break
+                action = int(model.predict(obs, deterministic=False)[0])
+                obs, _, term, trunc, info = env.step(action)
+                if term or trunc:
+                    break
+            while prober.busy.is_set():
+                time.sleep(.01)
+            prober.active.clear()
+            print(f'[probe] episode {episodes} {info.get("result")}: {prober.trials}/{target} trials', flush=True)
+    finally:
+        prober.stop.set()
+        env.close()
+        from sekirogym.envs.tutorial_env import restore_checkpoint
+        restore_checkpoint()
+        print('[probe] pre-fight save restored', flush=True)
+    print(f'[probe] done: {prober.trials} trials in {episodes} episodes', flush=True)
+
+
+if __name__ == '__main__':
+    main()
