@@ -12,6 +12,8 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 
+# The boss action ID reads 9999 for ~15 ms inside some attacks; it does not end them.
+FLICKER_ID = 9999
 # name -> (kind, delay in seconds after the attack starts)
 DEFAULT_CONDITIONS = ('idle@0', 'deflect@.30', 'deflect@.38', 'deflect@.45', 'deflect@.52', 'deflect@.60',
                       'dodge_left@.35', 'dodge_left@.45', 'dodge_right@.35', 'dodge_right@.45')
@@ -72,6 +74,8 @@ class Prober:
             if not me or not tg:
                 continue
             aid = tg.action_id % 100_000_000 if tg.action_id >= 0 else tg.action_id
+            if aid == FLICKER_ID:
+                continue
             started = aid == self.attack and previous != self.attack
             previous = aid
             if started and math.hypot(me.x - tg.x, me.z - tg.z) <= self.near:
@@ -85,7 +89,7 @@ class Prober:
         original = env._apply
         env._apply = lambda a: None          # the env loop keeps stepping but sends no input
         self.busy.set()
-        samples, pressed, ended = [], None, None
+        samples, pressed, ended, other_since = [], None, None, None
         try:
             pad.release('guard'); pad.move(0., 0.)
             while (t := time.perf_counter() - start) < self.window:
@@ -98,8 +102,12 @@ class Prober:
                     aid = tg.action_id % 100_000_000 if tg.action_id >= 0 else tg.action_id
                     samples.append((round(t, 4), me.hp, me.posture, aid,
                                     round(math.hypot(me.x - tg.x, me.z - tg.z), 2)))
-                    if ended is None and aid != self.attack:
-                        ended = t
+                    if aid in (self.attack, FLICKER_ID):
+                        other_since = None
+                    elif other_since is None:
+                        other_since = t
+                    if ended is None and other_since is not None and t - other_since >= .04:
+                        ended = other_since
                     if ended is not None and t > ended + .15:
                         break
                 time.sleep(.004)
