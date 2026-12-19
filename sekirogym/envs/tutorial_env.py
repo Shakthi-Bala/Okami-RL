@@ -574,11 +574,14 @@ class TutorialGenichiroEnv(SoldierEnv):
         if start_in_life2:
             # First life counted as taken; the Wolf enters it hurt, as in real fights.
             fraction=float(self.life2_rng.uniform(*self.life2_hp_range))
-            if not self.game.set_hp_posture(self.game.player_ins(),max(2,int(fraction*cur[0].hp_max)),cur[0].posture_max):
-                raise RuntimeError('Second-life start HP write failed')
-            time.sleep(.05)
-            cur=self._read()
-            if not cur[0] or cur[0].hp>fraction*cur[0].hp_max+2:raise RuntimeError('Second-life start HP not applied')
+            # A guard-thread refill that began while still protected can overwrite the first write.
+            for _ in range(3):
+                if not self.game.set_hp_posture(self.game.player_ins(),max(2,int(fraction*cur[0].hp_max)),cur[0].posture_max):
+                    raise RuntimeError('Second-life start HP write failed')
+                time.sleep(.05)
+                cur=self._read()
+                if cur[0] and cur[0].hp<=fraction*cur[0].hp_max+2:break
+            else:raise RuntimeError('Second-life start HP not applied')
             self.life=self.start_life=2
         if getattr(self,'perilous',None):self.perilous.reset()
         self.t_track,self.o_track=_Track(),_Track()
