@@ -12,7 +12,7 @@ from __future__ import annotations
 import ctypes
 import random
 import time
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 
 import gymnasium as gym
 import numpy as np
@@ -21,6 +21,8 @@ from sekirogym.game import CharacterState, SekiroMemory
 from sekirogym.input import Gamepad
 
 ACTIONS = ("idle", "attack", "deflect", "guard", "dodge", "forward", "back", "left", "right", "jump")
+# Boss action ID that flickers for ~15 ms inside attacks without ending them.
+FLICKER_ACTION_ID = 9999
 STICK = {"forward": (0.0, 1.0), "back": (0.0, -1.0), "left": (-1.0, 0.0), "right": (1.0, 0.0)}
 
 # Enemy action IDs seen in soldier fights (docs/memory_map.md). Others map to "other" / "other attack".
@@ -312,6 +314,7 @@ class SoldierEnv(gym.Env):
         tg = self.game._read_chr(self.target_ins) if self.target_ins else None
         if tg is not None and tg.handle != self.target_handle:
             tg = None
+        tg = self._hold_through_flicker(tg)
         locked = self.game.target_handle() == self.target_handle
         others = self._nearby_others(me) if me else []
         return me, tg, locked, others
@@ -322,6 +325,21 @@ class SoldierEnv(gym.Env):
     # If True, dodge holds the stick sideways first: a side-step instead of a backstep while locked on.
     # A lunging perilous thrust catches a backstep. Saved on models as sekiro_side_dodge.
     side_dodge = False
+
+    def _hold_through_flicker(self, tg):
+        """Report the previous action ID while the boss's reads 9999.
+
+        Genichiro's action ID reads 9999 for ~15 ms inside many attacks (in 28 of 41 probed
+        3025s, at 0.41-0.43 s). A 10 Hz read landing on it split the attack and reset the
+        action timer right before the hit.
+        """
+        if tg is None:
+            return None
+        if tg.action_id % 100_000_000 == FLICKER_ACTION_ID:
+            held = getattr(self, '_held_action_id', None)
+            return replace(tg, action_id=held) if held is not None else tg
+        self._held_action_id = tg.action_id
+        return tg
 
     def _apply(self, a: int) -> None:
         name = ACTIONS[a]

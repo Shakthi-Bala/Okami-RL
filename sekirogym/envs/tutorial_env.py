@@ -141,7 +141,7 @@ class TutorialGuard:
 class TutorialGenichiroEnv(SoldierEnv):
     def __init__(self,target='genichiro_tutorial',practice_lives=1,reward_mode='legacy',
                  guard_support=False,guard_mode='idle',diagnostics_path=None,optimizer_pause='menu',
-                 life2_start_fraction=0.,life2_hp_range=(.25,.8),perilous_bonus=0.,**kwargs):
+                 life2_start_fraction=0.,life2_hp_range=(.25,.8),perilous_bonus=0.,perilous_counters=False,**kwargs):
         if reward_mode not in ('legacy','net-posture','engagement'):raise ValueError('Unknown reward mode')
         self.reward_mode=reward_mode
         self.guard_support=guard_support
@@ -166,8 +166,8 @@ class TutorialGenichiroEnv(SoldierEnv):
         if life2_start_fraction and not self.loss_hp_fraction<low<=high<=1:raise ValueError('Second-life HP range must be above the loss threshold')
         self.life2_start_fraction,self.life2_hp_range=float(life2_start_fraction),(low,high)
         self.life2_rng=np.random.default_rng()
-        from sekirogym.envs.perilous import PerilousTracker
-        self.perilous=PerilousTracker(perilous_bonus)
+        from sekirogym.envs.perilous import COUNTER_RESPONSES,PerilousTracker
+        self.perilous=PerilousTracker(perilous_bonus,responses=COUNTER_RESPONSES if perilous_counters else None)
         self.guardian=None
         self.menu_paused=False
         self.combat_ready=False

@@ -62,6 +62,36 @@ class PerilousExplorationPolicy(ActorCriticPolicy):
         return super().get_distribution(obs)
 
 
+class PerilousCounterPolicy(PerilousExplorationPolicy):
+    """Per-attack exploration: deflect against 3025, dodge or jump against 3022 and 3062.
+
+    Windows are in observed seconds since the attack started (observation 7 x 2). The observed
+    start lags the real one by 0-0.1 s at 10 Hz, so an action at observed t lands at t to t+0.1 s.
+    3025 hits at ~0.61 s and a deflect at real 0.38-0.52 s blocks it (probe, Dec 19).
+    """
+    COUNTERS={3025:((.28,.45),{2:2.}),
+              3022:((.4,.6),{4:3.5,9:4.5}),
+              3062:((.6,.8),{4:3.5,9:4.5})}
+
+    def _perilous_mask(self,obs):
+        from sekirogym.envs.perilous import OBS_ONEHOT_OFFSET
+        from sekirogym.envs.soldier_env import GENICHIRO_ACTION_VOCAB
+        if obs.ndim!=2 or obs.shape[1]!=48:return None
+        seconds=obs[:,7:8]*2
+        bonus=torch.zeros(obs.shape[0],10,dtype=obs.dtype,device=obs.device)
+        for attack,((low,high),actions) in self.COUNTERS.items():
+            column=OBS_ONEHOT_OFFSET+GENICHIRO_ACTION_VOCAB.index(attack)
+            active=obs[:,column:column+1]*((seconds>=low-1e-3)&(seconds<=high+1e-3)).to(obs.dtype)
+            row=torch.zeros(10,dtype=obs.dtype,device=obs.device)
+            for action,value in actions.items():row[action]=value
+            bonus=bonus+active*row
+        return bonus
+
+    def _bias(self,logits):
+        bonus=getattr(self,'_mask',None)
+        return logits if bonus is None else logits+bonus.to(logits.dtype)
+
+
 def stabilize_actor(model,observations,probabilities,*,target_kl=.03,steps=16,learning_rate=2.5e-5,seed=0):
     """Restore a bounded soft prior on recorded non-grab contexts only.
 
