@@ -113,6 +113,7 @@ class TutorialGuard:
                 if not boss:
                     if not self.protected: self.outcome='lost_target'; self.protected=True
                     continue
+                self._stamp_boss_action(boss.action_id)
                 now=time.monotonic()
                 if not self.protected and now>=self.grace_until:
                     if not self.break_armed:
@@ -133,6 +134,12 @@ class TutorialGuard:
         except Exception as exc:
             self.outcome='monitor_error'
             self.error=f'{type(exc).__name__}: {exc}'
+
+    def _stamp_boss_action(self,action_id,now=None):
+        """Record when the boss's action changed, to 5 ms (9999 flickers mid-attack and is skipped)."""
+        if action_id%100_000_000==9999 or action_id==getattr(self,'_boss_action_id',None):return
+        self._boss_action_id=action_id
+        self.boss_action=(action_id,time.perf_counter() if now is None else now)
 
     def close(self):
         self.stop_event.set(); self.thread.join(timeout=3); self.game.close()
@@ -238,6 +245,19 @@ class TutorialGenichiroEnv(SoldierEnv):
                     if track is not None:track.since+=duration
                 self._pause_clock=None
             self.menu_paused=paused
+
+    def _obs(self,cur,*,now=None):
+        # The 10 Hz read sees a new boss action 0-0.1 s after it starts. When it does, take the start
+        # time from the 5 ms guard thread instead, so the action timer (observation 7) is exact.
+        tg=cur[1] if cur else None
+        guard=getattr(self,'guardian',None)
+        track=getattr(self,'t_track',None)
+        if tg is not None and guard is not None and track is not None and tg.action_id!=track.action_id:
+            action_id,since=getattr(guard,'boss_action',(None,None))
+            current=time.perf_counter() if now is None else now
+            if action_id==tg.action_id and since is not None and 0<=current-since<=.15:
+                track.action_id,track.since=action_id,since
+        return super()._obs(cur,now=now)
 
     def assert_playing(self):
         if not self._focus():

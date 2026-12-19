@@ -65,12 +65,12 @@ class PerilousExplorationPolicy(ActorCriticPolicy):
 class PerilousCounterPolicy(PerilousExplorationPolicy):
     """Per-attack exploration: deflect against 3025, dodge or jump against 3022 and 3062.
 
-    Windows are in observed seconds since the attack started (observation 7 x 2). The observed
-    start lags the real one by 0-0.1 s at 10 Hz, so an action at observed t lands at t to t+0.1 s.
+    Windows are in seconds since the attack started (observation 7 x 2). The tutorial env takes
+    the start from its 5 ms guard thread, so an action chosen at observed t lands at about t.
     3025 hits at ~0.62 s. Probe (Dec 19, 126 trials): hit rate with no input 92%; deflect at
     real 0.30 s 93%, 0.38 s 42%, 0.45 s 54%, 0.52 s 15%, 0.60 s 100%.
     """
-    COUNTERS={3025:((.35,.5),{2:2.}),
+    COUNTERS={3025:((.46,.56),{2:2.}),
               3022:((.4,.6),{4:3.5,9:4.5}),
               3062:((.6,.8),{4:3.5,9:4.5})}
 

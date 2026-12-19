@@ -181,18 +181,49 @@ class CounterPolicyTests(unittest.TestCase):
             a, b = logp(plain, column, seconds), logp(counter, column, seconds)
             return (b[action] - b[GUARD]) - (a[action] - a[GUARD])
 
-        self.assertAlmostEqual(gain(12, .4, 2), 2., places=4)       # 3025: deflect
-        self.assertAlmostEqual(gain(12, .3, 2), 0., places=4)       # too early
+        self.assertAlmostEqual(gain(12, .5, 2), 2., places=4)       # 3025: deflect
+        self.assertAlmostEqual(gain(12, .4, 2), 0., places=4)       # too early
         self.assertAlmostEqual(gain(12, .35, JUMP), 0., places=4)
-        self.assertAlmostEqual(gain(12, .6, 2), 0., places=4)       # outside the window
+        self.assertAlmostEqual(gain(12, .6, 2), 0., places=4)       # too late
         self.assertAlmostEqual(gain(9, .5, JUMP), 4.5, places=4)    # 3022: jump
         self.assertAlmostEqual(gain(9, .5, 2), 0., places=4)
-        obs = np.zeros((3, 48), np.float32); obs[:, 12] = 1; obs[:, 7] = .2
+        obs = np.zeros((3, 48), np.float32); obs[:, 12] = 1; obs[:, 7] = .25
         acts = torch.tensor([2, JUMP, GUARD])
         with torch.no_grad():
             _, lp, _ = counter.policy.evaluate_actions(torch.tensor(obs), acts)
             expected = counter.policy.get_distribution(torch.tensor(obs)).log_prob(acts)
         np.testing.assert_allclose(lp.numpy(), expected.numpy(), atol=1e-6)
+
+
+
+class PreciseTimerTests(unittest.TestCase):
+    def test_guard_stamp_sets_action_start(self):
+        from sekirogym.envs.soldier_env import _Track
+        from sekirogym.envs.tutorial_env import TutorialGenichiroEnv, TutorialGuard
+        from sekirogym.game import CharacterState
+        guard = TutorialGuard.__new__(TutorialGuard)
+        guard._stamp_boss_action(3000, now=9.0)
+        guard._stamp_boss_action(3025, now=10.0)
+        guard._stamp_boss_action(9999, now=10.4)        # flicker ignored
+        guard._stamp_boss_action(3025, now=10.45)       # same action: keeps the first stamp
+        self.assertEqual(guard.boss_action, (3025, 10.0))
+        env = TutorialGenichiroEnv.__new__(TutorialGenichiroEnv)
+        env.guardian, env.t_track = guard, _Track(3000, 9.0)
+        seen = []
+        import sekirogym.envs.soldier_env as soldier
+        original = soldier.SoldierEnv._obs
+        soldier.SoldierEnv._obs = lambda self, cur, now=None: seen.append(self.t_track.update(cur[1].action_id, now))
+        try:
+            boss = CharacterState(1, 100, 100, 50, 50, 0., 0., 0., 3025)
+            env._obs((None, boss, True, []), now=10.08)
+            self.assertAlmostEqual(seen[-1], .08)        # exact age, not 0
+            env._obs((None, boss, True, []), now=10.18)
+            self.assertAlmostEqual(seen[-1], .18)
+            env.t_track = _Track(3000, 9.0)
+            env._obs((None, boss, True, []), now=10.5)  # stamp too old: fall back to the 10 Hz time
+            self.assertAlmostEqual(seen[-1], 0.)
+        finally:
+            soldier.SoldierEnv._obs = original
 
 
 if __name__ == '__main__':
