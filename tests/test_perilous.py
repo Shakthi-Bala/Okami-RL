@@ -181,8 +181,9 @@ class CounterPolicyTests(unittest.TestCase):
             a, b = logp(plain, column, seconds), logp(counter, column, seconds)
             return (b[action] - b[GUARD]) - (a[action] - a[GUARD])
 
-        self.assertAlmostEqual(gain(12, .5, 2), 2., places=4)       # 3025: deflect
-        self.assertAlmostEqual(gain(12, .4, 2), 0., places=4)       # too early
+        self.assertAlmostEqual(gain(12, .5, 2), 3.5, places=4)      # 3025: deflect
+        self.assertAlmostEqual(gain(12, .3, 2), -2.5, places=4)     # too early: discouraged
+        self.assertAlmostEqual(gain(12, .1, 2), 0., places=4)
         self.assertAlmostEqual(gain(12, .35, JUMP), 0., places=4)
         self.assertAlmostEqual(gain(12, .6, 2), 0., places=4)       # too late
         self.assertAlmostEqual(gain(9, .5, JUMP), 4.5, places=4)    # 3022: jump

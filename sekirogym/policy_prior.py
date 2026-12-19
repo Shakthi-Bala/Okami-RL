@@ -70,9 +70,12 @@ class PerilousCounterPolicy(PerilousExplorationPolicy):
     3025 hits at ~0.62 s. Probe (Dec 19, 126 trials): hit rate with no input 92%; deflect at
     real 0.30 s 93%, 0.38 s 42%, 0.45 s 54%, 0.52 s 15%, 0.60 s 100%.
     """
-    COUNTERS={3025:((.46,.56),{2:2.}),
-              3022:((.4,.6),{4:3.5,9:4.5}),
-              3062:((.6,.8),{4:3.5,9:4.5})}
+    # (attack, window, logit bonus per action). With +2 in the window alone, v27 kept deflecting
+    # at every tick of 3025 (10-40% each, 0.1-0.7 s); early deflects are now discouraged too.
+    COUNTERS=((3025,(.46,.56),{2:3.5}),
+              (3025,(.15,.45),{2:-2.5}),
+              (3022,(.4,.6),{4:3.5,9:4.5}),
+              (3062,(.6,.8),{4:3.5,9:4.5}))
 
     def _perilous_mask(self,obs):
         from sekirogym.envs.perilous import OBS_ONEHOT_OFFSET
@@ -80,7 +83,7 @@ class PerilousCounterPolicy(PerilousExplorationPolicy):
         if obs.ndim!=2 or obs.shape[1]!=48:return None
         seconds=obs[:,7:8]*2
         bonus=torch.zeros(obs.shape[0],10,dtype=obs.dtype,device=obs.device)
-        for attack,((low,high),actions) in self.COUNTERS.items():
+        for attack,(low,high),actions in self.COUNTERS:
             column=OBS_ONEHOT_OFFSET+GENICHIRO_ACTION_VOCAB.index(attack)
             active=obs[:,column:column+1]*((seconds>=low-1e-3)&(seconds<=high+1e-3)).to(obs.dtype)
             row=torch.zeros(10,dtype=obs.dtype,device=obs.device)
