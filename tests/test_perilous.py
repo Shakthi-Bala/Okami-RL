@@ -121,5 +121,111 @@ class SideDodgeTests(unittest.TestCase):
         self.assertEqual(events[-2:], [('move', 1.0, 0.0), ('tap', 'dodge')])
 
 
+
+class FlickerTests(unittest.TestCase):
+    def state(self, aid):
+        from sekirogym.game import CharacterState
+        return CharacterState(1, 100, 100, 50, 50, 0., 0., 0., aid)
+
+    def test_9999_reports_previous_action(self):
+        from sekirogym.envs.soldier_env import SoldierEnv
+        env = SoldierEnv.__new__(SoldierEnv)
+        self.assertEqual(env._hold_through_flicker(self.state(3025)).action_id, 3025)
+        self.assertEqual(env._hold_through_flicker(self.state(9999)).action_id, 3025)
+        self.assertEqual(env._hold_through_flicker(self.state(100009999)).action_id, 3025)
+        self.assertEqual(env._hold_through_flicker(self.state(3000)).action_id, 3000)
+        self.assertIsNone(env._hold_through_flicker(None))
+
+
+class CounterTrackerTests(unittest.TestCase):
+    def test_deflect_counts_for_3025_only(self):
+        from sekirogym.envs.perilous import COUNTER_RESPONSES, PerilousTracker
+        tracker = PerilousTracker(.3, responses=COUNTER_RESPONSES)
+        DEFLECT = 2
+        reward = sum(tracker.update(a, 0, act, 3.) for a, act in [(3025, GUARD), (3025, DEFLECT), (3000, GUARD)])
+        self.assertAlmostEqual(reward, .3)
+        reward = sum(tracker.update(a, 0, act, 3.) for a, act in [(3022, DEFLECT), (3000, GUARD)])
+        self.assertEqual(reward, 0.)
+        reward = sum(tracker.update(a, 0, act, 3.) for a, act in [(3025, JUMP), (3000, GUARD)])
+        self.assertEqual(reward, 0.)
+
+    def test_default_tracker_unchanged(self):
+        from sekirogym.envs.perilous import PerilousTracker
+        tracker = PerilousTracker(.3)
+        self.assertAlmostEqual(sum(tracker.update(a, 0, act, 3.) for a, act in [(3025, JUMP), (3000, GUARD)]), .3)
+
+
+class CounterPolicyTests(unittest.TestCase):
+    def test_deflect_bias_for_3025_dodge_jump_for_3022(self):
+        import gymnasium as gym
+        import torch
+        from stable_baselines3 import PPO
+        from sekirogym.policy_prior import PerilousCounterPolicy
+
+        class Box48(gym.Env):
+            observation_space = gym.spaces.Box(-np.inf, np.inf, (48,), np.float32)
+            action_space = gym.spaces.Discrete(10)
+            def reset(self, *, seed=None, options=None): return np.zeros(48, np.float32), {}
+            def step(self, action): return np.zeros(48, np.float32), 0., True, False, {}
+
+        plain = PPO('MlpPolicy', Box48(), seed=0, device='cpu')
+        counter = PPO(PerilousCounterPolicy, Box48(), seed=0, device='cpu')
+        counter.policy.load_state_dict(plain.policy.state_dict())
+
+        def logp(model, column, seconds):
+            obs = np.zeros((1, 48), np.float32); obs[0, column] = 1; obs[0, 7] = seconds / 2
+            with torch.no_grad():
+                return model.policy.get_distribution(torch.tensor(obs)).distribution.logits.numpy()[0]
+
+        def gain(column, seconds, action):
+            a, b = logp(plain, column, seconds), logp(counter, column, seconds)
+            return (b[action] - b[GUARD]) - (a[action] - a[GUARD])
+
+        self.assertAlmostEqual(gain(12, .5, 2), 3.5, places=4)      # 3025: deflect
+        self.assertAlmostEqual(gain(12, .3, 2), -2.5, places=4)     # too early: discouraged
+        self.assertAlmostEqual(gain(12, .1, 2), 0., places=4)
+        self.assertAlmostEqual(gain(12, .35, JUMP), 0., places=4)
+        self.assertAlmostEqual(gain(12, .6, 2), 0., places=4)       # too late
+        self.assertAlmostEqual(gain(9, .5, JUMP), 4.5, places=4)    # 3022: jump
+        self.assertAlmostEqual(gain(9, .5, 2), 0., places=4)
+        obs = np.zeros((3, 48), np.float32); obs[:, 12] = 1; obs[:, 7] = .25
+        acts = torch.tensor([2, JUMP, GUARD])
+        with torch.no_grad():
+            _, lp, _ = counter.policy.evaluate_actions(torch.tensor(obs), acts)
+            expected = counter.policy.get_distribution(torch.tensor(obs)).log_prob(acts)
+        np.testing.assert_allclose(lp.numpy(), expected.numpy(), atol=1e-6)
+
+
+
+class PreciseTimerTests(unittest.TestCase):
+    def test_guard_stamp_sets_action_start(self):
+        from sekirogym.envs.soldier_env import _Track
+        from sekirogym.envs.tutorial_env import TutorialGenichiroEnv, TutorialGuard
+        from sekirogym.game import CharacterState
+        guard = TutorialGuard.__new__(TutorialGuard)
+        guard._stamp_boss_action(3000, now=9.0)
+        guard._stamp_boss_action(3025, now=10.0)
+        guard._stamp_boss_action(9999, now=10.4)        # flicker ignored
+        guard._stamp_boss_action(3025, now=10.45)       # same action: keeps the first stamp
+        self.assertEqual(guard.boss_action, (3025, 10.0))
+        env = TutorialGenichiroEnv.__new__(TutorialGenichiroEnv)
+        env.guardian, env.t_track = guard, _Track(3000, 9.0)
+        seen = []
+        import sekirogym.envs.soldier_env as soldier
+        original = soldier.SoldierEnv._obs
+        soldier.SoldierEnv._obs = lambda self, cur, now=None: seen.append(self.t_track.update(cur[1].action_id, now))
+        try:
+            boss = CharacterState(1, 100, 100, 50, 50, 0., 0., 0., 3025)
+            env._obs((None, boss, True, []), now=10.08)
+            self.assertAlmostEqual(seen[-1], .08)        # exact age, not 0
+            env._obs((None, boss, True, []), now=10.18)
+            self.assertAlmostEqual(seen[-1], .18)
+            env.t_track = _Track(3000, 9.0)
+            env._obs((None, boss, True, []), now=10.5)  # stamp too old: fall back to the 10 Hz time
+            self.assertAlmostEqual(seen[-1], 0.)
+        finally:
+            soldier.SoldierEnv._obs = original
+
+
 if __name__ == '__main__':
     unittest.main()

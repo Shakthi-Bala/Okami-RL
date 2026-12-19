@@ -113,6 +113,7 @@ class TutorialGuard:
                 if not boss:
                     if not self.protected: self.outcome='lost_target'; self.protected=True
                     continue
+                self._stamp_boss_action(boss.action_id)
                 now=time.monotonic()
                 if not self.protected and now>=self.grace_until:
                     if not self.break_armed:
@@ -134,6 +135,12 @@ class TutorialGuard:
             self.outcome='monitor_error'
             self.error=f'{type(exc).__name__}: {exc}'
 
+    def _stamp_boss_action(self,action_id,now=None):
+        """Record when the boss's action changed, to 5 ms (9999 flickers mid-attack and is skipped)."""
+        if action_id%100_000_000==9999 or action_id==getattr(self,'_boss_action_id',None):return
+        self._boss_action_id=action_id
+        self.boss_action=(action_id,time.perf_counter() if now is None else now)
+
     def close(self):
         self.stop_event.set(); self.thread.join(timeout=3); self.game.close()
 
@@ -141,7 +148,7 @@ class TutorialGuard:
 class TutorialGenichiroEnv(SoldierEnv):
     def __init__(self,target='genichiro_tutorial',practice_lives=1,reward_mode='legacy',
                  guard_support=False,guard_mode='idle',diagnostics_path=None,optimizer_pause='menu',
-                 life2_start_fraction=0.,life2_hp_range=(.25,.8),perilous_bonus=0.,**kwargs):
+                 life2_start_fraction=0.,life2_hp_range=(.25,.8),perilous_bonus=0.,perilous_counters=False,**kwargs):
         if reward_mode not in ('legacy','net-posture','engagement'):raise ValueError('Unknown reward mode')
         self.reward_mode=reward_mode
         self.guard_support=guard_support
@@ -166,8 +173,8 @@ class TutorialGenichiroEnv(SoldierEnv):
         if life2_start_fraction and not self.loss_hp_fraction<low<=high<=1:raise ValueError('Second-life HP range must be above the loss threshold')
         self.life2_start_fraction,self.life2_hp_range=float(life2_start_fraction),(low,high)
         self.life2_rng=np.random.default_rng()
-        from sekirogym.envs.perilous import PerilousTracker
-        self.perilous=PerilousTracker(perilous_bonus)
+        from sekirogym.envs.perilous import COUNTER_RESPONSES,PerilousTracker
+        self.perilous=PerilousTracker(perilous_bonus,responses=COUNTER_RESPONSES if perilous_counters else None)
         self.guardian=None
         self.menu_paused=False
         self.combat_ready=False
@@ -238,6 +245,19 @@ class TutorialGenichiroEnv(SoldierEnv):
                     if track is not None:track.since+=duration
                 self._pause_clock=None
             self.menu_paused=paused
+
+    def _obs(self,cur,*,now=None):
+        # The 10 Hz read sees a new boss action 0-0.1 s after it starts. When it does, take the start
+        # time from the 5 ms guard thread instead, so the action timer (observation 7) is exact.
+        tg=cur[1] if cur else None
+        guard=getattr(self,'guardian',None)
+        track=getattr(self,'t_track',None)
+        if tg is not None and guard is not None and track is not None and tg.action_id!=track.action_id:
+            action_id,since=getattr(guard,'boss_action',(None,None))
+            current=time.perf_counter() if now is None else now
+            if action_id==tg.action_id and since is not None and 0<=current-since<=.15:
+                track.action_id,track.since=action_id,since
+        return super()._obs(cur,now=now)
 
     def assert_playing(self):
         if not self._focus():
@@ -554,11 +574,14 @@ class TutorialGenichiroEnv(SoldierEnv):
         if start_in_life2:
             # First life counted as taken; the Wolf enters it hurt, as in real fights.
             fraction=float(self.life2_rng.uniform(*self.life2_hp_range))
-            if not self.game.set_hp_posture(self.game.player_ins(),max(2,int(fraction*cur[0].hp_max)),cur[0].posture_max):
-                raise RuntimeError('Second-life start HP write failed')
-            time.sleep(.05)
-            cur=self._read()
-            if not cur[0] or cur[0].hp>fraction*cur[0].hp_max+2:raise RuntimeError('Second-life start HP not applied')
+            # A guard-thread refill that began while still protected can overwrite the first write.
+            for _ in range(3):
+                if not self.game.set_hp_posture(self.game.player_ins(),max(2,int(fraction*cur[0].hp_max)),cur[0].posture_max):
+                    raise RuntimeError('Second-life start HP write failed')
+                time.sleep(.05)
+                cur=self._read()
+                if cur[0] and cur[0].hp<=fraction*cur[0].hp_max+2:break
+            else:raise RuntimeError('Second-life start HP not applied')
             self.life=self.start_life=2
         if getattr(self,'perilous',None):self.perilous.reset()
         self.t_track,self.o_track=_Track(),_Track()

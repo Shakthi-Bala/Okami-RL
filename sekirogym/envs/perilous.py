@@ -6,6 +6,9 @@ Wolf took in real fights, and the policy almost never jumps or dodges (p < 0.003
 """
 PERILOUS_ATTACKS = (3022, 3025, 3062)
 EVASIVE_ACTIONS = (4, 9)          # dodge, jump
+# Response that counters each attack, measured with scripts/probe_perilous.py (Dec 19): 3025 is a
+# blockable thrust that tracks evasions but is deflected by a guard press ~0.1-0.25 s before it lands.
+COUNTER_RESPONSES = {3025: (2,), 3022: EVASIVE_ACTIONS, 3062: EVASIVE_ACTIONS}
 OBS_ONEHOT_OFFSET = 9             # hp/posture (4) + distance, dy, attacking (3) + timer, life (2)
 
 
@@ -14,10 +17,14 @@ def perilous_obs_indices(vocab):
 
 
 class PerilousTracker:
-    """Pays a bonus when a perilous attack started near the Wolf ends with no HP lost and an evasion used."""
+    """Pays a bonus when a perilous attack started near the Wolf ends with no HP lost and its response used.
 
-    def __init__(self, bonus, near=6.0):
+    `responses` maps each attack to the actions that count; the default is dodge or jump for all.
+    """
+
+    def __init__(self, bonus, near=6.0, responses=None):
         self.bonus, self.near = float(bonus), near
+        self.responses = responses or {attack: EVASIVE_ACTIONS for attack in PERILOUS_ATTACKS}
         self.active = None
         self.stats = dict(seen=0, evaded=0, hit=0)
 
@@ -43,7 +50,7 @@ class PerilousTracker:
             if self.active is None:
                 self.active = dict(id=action_id, distance=distance, hit=False, evaded=False)
             self.active['hit'] |= took_hp > 0
-            self.active['evaded'] |= action in EVASIVE_ACTIONS
+            self.active['evaded'] |= action in self.responses.get(action_id, EVASIVE_ACTIONS)
         return reward
 
     def reset(self):
