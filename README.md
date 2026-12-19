@@ -19,9 +19,10 @@ mini-boss, built on a game interface reverse-engineered from the game's memory.*
   lives**. Training full-win rate went **12% → 96%** in ~6 h of real-time play. A random agent broke
   his first life in 0 of 8 duels.
 - **First real Genichiro deathblow**, verified in video from **1 of 3** frozen-policy evaluation attempts,
-  with read-only combat memory and no scripted deathblow assistance. Reproduced by a fine-tuned policy
-  trained and evaluated in sampled mode: the best policy so far landed **3 first deathblows in 30** real
-  fights. Full two-life victories: **0** so far.
+  with read-only combat memory and no scripted deathblow assistance. The best policy so far (`v27_final`,
+  trained to deflect Genichiro's perilous thrust at the right moment) landed **2 first deathblows in 10**
+  real fights, with **39.5%** mean boss damage against 16.6% for the previous best in the same session
+  ([clip](docs/media/genichiro_v27_deathblow.mp4)). Full two-life victories: **0** so far.
 - **Learns from game memory, not pixels:** HP, posture, distance, and the enemy's **attack ID**, which fires
   a median **729 ms** before a hit lands.
 - **Built from scratch:** pointer chains found by reverse engineering, a virtual Xbox controller (~1 frame

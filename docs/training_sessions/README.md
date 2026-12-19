@@ -26,6 +26,7 @@ deathblow; there is no full two-life victory yet.
 | Dec 16 | [Deflect-hold, sampled-policy training](20261216_genichiro_deflect_hold.md) | Deflect-hold: no effect. Sampled-mode training (v20): **real first deathblow**, 1 of 11 sampled fights |
 | Dec 17 | [Long sampled-mode runs (v23, v24)](20261217_genichiro_long_sampled.md) | v23: **3 real first deathblows in 30 fights**; v24 (longer): 0 in 10; v25 (two-life practice): never reached life 2. Practice gate shown not to predict real fights |
 | Dec 18 | [Train for the real fight (v26)](20261218_genichiro_realfight.md) | Full-HP and second-life practice, perilous-attack exploration, side-dodge. v26: 0 deathblows in 10 real fights (26.0% mean damage) against v23_final 0 in 10 (21.0%); attack 3025 tracks every evasion |
+| Dec 19 | [Deflect perilous thrust 3025 (v27)](20261219_genichiro_deflect_3025.md) | Scripted test: a deflect 0.1 s before 3025 lands is hit 15% (no input 92%). Exact attack timer, per-attack counters. v27: **2 real first deathblows in 10 fights**, 39.5% mean damage, against v23_final 0 in 10 (16.6%) |
 
 **Main lesson so far (Dec 16):** fine-tuning judged on the greedy (argmax) policy degraded it in
 every session, because the starting policy sits near ties between actions and tiny updates flip
