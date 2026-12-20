@@ -18,11 +18,12 @@ class ProbeConditionTests(unittest.TestCase):
     def test_conditions_rotate_evenly(self):
         p = probe.Prober.__new__(probe.Prober)
         p.conditions = ['idle@0', 'deflect@.4', 'jump@.4']
-        p.counts = {c: 0 for c in p.conditions}
+        p.counts = {(a, c): 0 for a in (3007, 3065) for c in p.conditions}
         order = []
         for _ in range(6):
-            c = p._next_condition(); order.append(c); p.counts[c] += 1
+            c = p._next_condition(3007); order.append(c); p.counts[3007, c] += 1
         self.assertEqual(order, p.conditions * 2)
+        self.assertEqual(p._next_condition(3065), 'idle@0')   # each attack rotates on its own
 
     def test_responses_send_expected_inputs(self):
         events = []
