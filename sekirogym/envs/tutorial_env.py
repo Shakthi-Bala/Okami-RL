@@ -74,6 +74,10 @@ def opposite_pair(moves,minimum=.08):
         if la>minimum and lb>minimum and a[0]*b[0]+a[1]*b[1]<-.3*la*lb:return la,lb
     return None
 
+DEATHBLOW_ACTION=12000     # Genichiro's deathblow animation; his real next life starts after it
+POSTURE_BREAK_ACTION=8551
+
+
 class TutorialGuard:
     """Continuous memory monitor. Death triggers recovery rather than unsafe revival."""
     def __init__(self, game, boss_address, lives=1, loss_hp_fraction=.7):
@@ -88,6 +92,8 @@ class TutorialGuard:
         self.loss_hp_fraction=loss_hp_fraction
         self.break_armed=True
         self.rearm_since=None
+        self.boss_hold=False      # a scripted deathblow is running: leave the boss to the game
+        self.deathblows=0         # real deathblow animations seen this session
         self.stop_event=threading.Event()
         self.thread=threading.Thread(target=self._loop,daemon=True)
         self.thread.start()
@@ -114,6 +120,7 @@ class TutorialGuard:
                     if not self.protected: self.outcome='lost_target'; self.protected=True
                     continue
                 self._stamp_boss_action(boss.action_id)
+                if self.boss_hold:continue
                 now=time.monotonic()
                 if not self.protected and now>=self.grace_until:
                     if not self.break_armed:
@@ -139,6 +146,7 @@ class TutorialGuard:
         """Record when the boss's action changed, to 5 ms (9999 flickers mid-attack and is skipped)."""
         if action_id%100_000_000==9999 or action_id==getattr(self,'_boss_action_id',None):return
         self._boss_action_id=action_id
+        if action_id%100_000_000==DEATHBLOW_ACTION:self.deathblows+=1
         self.boss_action=(action_id,time.perf_counter() if now is None else now)
 
     def close(self):
@@ -148,8 +156,9 @@ class TutorialGuard:
 class TutorialGenichiroEnv(SoldierEnv):
     def __init__(self,target='genichiro_tutorial',practice_lives=1,reward_mode='legacy',
                  guard_support=False,guard_mode='idle',diagnostics_path=None,optimizer_pause='menu',
-                 life2_start_fraction=0.,life2_hp_range=(.25,.8),perilous_bonus=0.,perilous_counters=False,**kwargs):
+                 life2_start_fraction=0.,life2_hp_range=(.25,.8),perilous_bonus=0.,perilous_counters=False,real_life2=False,**kwargs):
         if reward_mode not in ('legacy','net-posture','engagement'):raise ValueError('Unknown reward mode')
+        if real_life2 and not life2_start_fraction:raise ValueError('real_life2 needs second-life starts')
         self.reward_mode=reward_mode
         self.guard_support=guard_support
         self.guard_mode=guard_mode
@@ -173,6 +182,9 @@ class TutorialGenichiroEnv(SoldierEnv):
         if life2_start_fraction and not self.loss_hp_fraction<low<=high<=1:raise ValueError('Second-life HP range must be above the loss threshold')
         self.life2_start_fraction,self.life2_hp_range=float(life2_start_fraction),(low,high)
         self.life2_rng=np.random.default_rng()
+        # Second-life starts begin with a scripted real deathblow, so Genichiro opens his real
+        # second life as in real fights (a long rage combo, action 41500), not an HP refill.
+        self.real_life2=bool(real_life2)
         from sekirogym.envs.perilous import COUNTER_RESPONSES,PerilousTracker
         self.perilous=PerilousTracker(perilous_bonus,responses=COUNTER_RESPONSES if perilous_counters else None)
         self.guardian=None
@@ -503,7 +515,32 @@ class TutorialGenichiroEnv(SoldierEnv):
         if getattr(self,'optimizer_pause','menu')=='process':self.pause(reason='terminal')
         else:self._pause(True)
 
+    def _scripted_deathblow(self,timeout=10.):
+        """Break Genichiro's posture and land a real deathblow, then wait until he gets up."""
+        g=self.guardian;before=g.deathblows
+        g.boss_hold=True
+        try:
+            end=time.monotonic()+timeout
+            while g.deathblows==before:
+                if time.monotonic()>end:raise RuntimeError('Scripted deathblow did not land')
+                boss=self.game.read_chr_by_handle(BOSS_HANDLE)
+                if not boss:raise RuntimeError('Boss lost during scripted deathblow')
+                if boss.action_id%100_000_000!=POSTURE_BREAK_ACTION and boss.posture>1:
+                    self.game.set_hp_posture(self.target_ins,None,1)
+                self.pad.move(0,1 if _dist(self.game.read_player(),boss)>1.8 else 0)
+                self.pad.tap('attack',.06);time.sleep(.12)
+            self.pad.move(0,0)
+            end=time.monotonic()+8
+            while self.guardian.boss_action[0]%100_000_000==DEATHBLOW_ACTION and time.monotonic()<end:
+                self.pad.press('guard');time.sleep(.02)
+            self.pad.release_all()
+        finally:
+            g.boss_hold=False
+        print(f'[tutorial] scripted real deathblow landed; real second life starts',flush=True)
+
     def _reset_once(self,*,seed=None,options=None):
+        # After any real deathblow the boss stays on his real last life; reload for clean starts.
+        if getattr(self,'real_life2',False) and self.guardian and self.guardian.deathblows:self.need_restart=True
         if self.need_restart or not self.combat_ready:
             self._resume_optimizer()
             self._new_session()
@@ -559,10 +596,14 @@ class TutorialGenichiroEnv(SoldierEnv):
         self.game.set_hp_posture(self.target_ins,boss.hp_max,boss.posture_max)
         time.sleep(.1)
         cur=self._ensure_reset_lock(self._read())
-        self.guardian.outcome=None
-        self.guardian.terminal_player=None
         fraction=getattr(self,'life2_start_fraction',0.)
         start_in_life2=fraction>0 and self.life2_rng.random()<fraction
+        self.real_life2_start=bool(start_in_life2 and getattr(self,'real_life2',False))
+        if self.real_life2_start:
+            self._scripted_deathblow()
+            cur=self._ensure_reset_lock(self._read())
+        self.guardian.outcome=None
+        self.guardian.terminal_player=None
         self.guardian.life_events=1 if start_in_life2 else 0
         self.guardian.break_armed=True
         self.guardian.rearm_since=None

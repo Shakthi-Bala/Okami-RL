@@ -229,3 +229,19 @@ class PreciseTimerTests(unittest.TestCase):
 
 if __name__ == '__main__':
     unittest.main()
+
+
+class RealLife2Tests(unittest.TestCase):
+    def test_guard_counts_deathblows_once_each(self):
+        from sekirogym.envs.tutorial_env import TutorialGuard
+        guard = TutorialGuard.__new__(TutorialGuard)
+        guard.deathblows = 0
+        for action in (8551, 12000, 9999, 12000, 3076, 41500, 12000):
+            guard._stamp_boss_action(action, now=1.0)
+        self.assertEqual(guard.deathblows, 2)
+
+    def test_real_life2_needs_second_life_starts(self):
+        from sekirogym.envs import tutorial_env
+        env = tutorial_env.TutorialGenichiroEnv.__new__(tutorial_env.TutorialGenichiroEnv)
+        with self.assertRaises(ValueError):
+            tutorial_env.TutorialGenichiroEnv.__init__(env, practice_lives=2, real_life2=True)
