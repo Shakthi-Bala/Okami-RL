@@ -1,9 +1,9 @@
-"""Measure which fixed response avoids one Genichiro attack, with exact timing.
+"""Measure which fixed response avoids Genichiro attacks, with exact timing.
 
-A frozen policy fights practice episodes. A memory poller (5 ms) detects the start of the probed
+A frozen policy fights practice episodes. A memory poller (5 ms) detects the start of a probed
 attack within 6 m, takes over the controller, plays one scripted response at a fixed delay after
 the attack starts, and records whether the Wolf lost HP before the attack ended. Responses rotate
-so each condition gets the same number of trials. Practice only: the guard ends each episode at
+per attack so each (attack, condition) pair gets the same number of trials. Practice only: the guard ends each episode at
 the loss threshold, as in training.
 """
 import argparse, json, math, sys, threading, time
@@ -40,13 +40,14 @@ def respond(pad, kind):
 
 
 class Prober:
-    def __init__(self, env, attack, conditions, out, near=6., window=1.6):
-        self.env, self.attack, self.conditions, self.out = env, attack, conditions, out
+    def __init__(self, env, attacks, conditions, out, near=6., window=1.6):
+        self.attacks = (attacks,) if isinstance(attacks, int) else tuple(attacks)
+        self.env, self.conditions, self.out = env, conditions, out
         self.near, self.window = near, window
         self.active = threading.Event()      # set while an episode is running
         self.busy = threading.Event()        # set while a probe owns the controller
         self.stop = threading.Event()
-        self.counts = {c: 0 for c in conditions}
+        self.counts = {(a, c): 0 for a in self.attacks for c in conditions}
         self.trials = 0
         self.thread = threading.Thread(target=self._loop, daemon=True)
         self.thread.start()
@@ -57,8 +58,8 @@ class Prober:
         tg = env.game._read_chr(env.target_ins) if getattr(env, 'target_ins', None) else None
         return me, tg
 
-    def _next_condition(self):
-        return min(self.conditions, key=lambda c: (self.counts[c], self.conditions.index(c)))
+    def _next_condition(self, attack):
+        return min(self.conditions, key=lambda c: (self.counts[attack, c], self.conditions.index(c)))
 
     def _loop(self):
         previous = None
@@ -76,15 +77,15 @@ class Prober:
             aid = tg.action_id % 100_000_000 if tg.action_id >= 0 else tg.action_id
             if aid == FLICKER_ID:
                 continue
-            started = aid == self.attack and previous != self.attack
+            started = aid in self.attacks and previous != aid
             previous = aid
             if started and math.hypot(me.x - tg.x, me.z - tg.z) <= self.near:
-                self._probe(time.perf_counter(), me, tg)
-                previous = self.attack
+                self._probe(time.perf_counter(), me, tg, aid)
+                previous = aid
 
-    def _probe(self, start, me0, tg0):
+    def _probe(self, start, me0, tg0, attack):
         env, pad = self.env, self.env.pad
-        name = self._next_condition()
+        name = self._next_condition(attack)
         kind, delay = parse_condition(name)
         original = env._apply
         env._apply = lambda a: None          # the env loop keeps stepping but sends no input
@@ -102,7 +103,7 @@ class Prober:
                     aid = tg.action_id % 100_000_000 if tg.action_id >= 0 else tg.action_id
                     samples.append((round(t, 4), me.hp, me.posture, aid,
                                     round(math.hypot(me.x - tg.x, me.z - tg.z), 2)))
-                    if aid in (self.attack, FLICKER_ID):
+                    if aid in (attack, FLICKER_ID):
                         other_since = None
                     elif other_since is None:
                         other_since = t
@@ -117,15 +118,15 @@ class Prober:
             self.busy.clear()
         hp_drop = next((s[0] for s in samples if s[1] < me0.hp and (ended is None or s[0] <= ended + .15)), None)
         posture_drop = next((s[0] for s in samples if s[2] < me0.posture), None)
-        row = dict(condition=name, kind=kind, delay=delay, pressed=pressed, start_distance=round(
+        row = dict(attack=attack, condition=name, kind=kind, delay=delay, pressed=pressed, start_distance=round(
             math.hypot(me0.x - tg0.x, me0.z - tg0.z), 2), hp_before=me0.hp, hp_after=samples[-1][1] if samples else None,
             hit=hp_drop is not None, hit_time=hp_drop, posture_time=posture_drop, attack_end=ended,
             episode=getattr(env, 'episode', None), wall_time=time.time(), samples=samples)
         with self.out.open('a') as f:
             f.write(json.dumps(row) + '\n')
-        self.counts[name] += 1
+        self.counts[attack, name] += 1
         self.trials += 1
-        print(f'[probe] #{self.trials} {name}: {"HIT" if row["hit"] else "clear"} '
+        print(f'[probe] #{self.trials} {attack} {name}: {"HIT" if row["hit"] else "clear"} '
               f'(hit {hp_drop}, end {ended}, d {row["start_distance"]})', flush=True)
 
 
@@ -133,7 +134,8 @@ def main():
     ap = argparse.ArgumentParser(description=__doc__)
     ap.add_argument('--checkpoint', type=Path, required=True)
     ap.add_argument('--output', type=Path, required=True)
-    ap.add_argument('--attack', type=int, default=3025)
+    ap.add_argument('--attack', type=int, nargs='+', default=[3025])
+    ap.add_argument('--window', type=float, default=1.6, help='longest time to follow one attack (s)')
     ap.add_argument('--conditions', nargs='+', default=list(DEFAULT_CONDITIONS))
     ap.add_argument('--trials-per-condition', type=int, default=15)
     ap.add_argument('--loss-hp-fraction', type=float, default=.05)
@@ -161,8 +163,8 @@ def main():
     env.action_vocab = tuple(getattr(model, 'sekiro_action_vocab', GENICHIRO_ACTION_VOCAB))
     env.deflect_hold = bool(getattr(model, 'sekiro_deflect_hold', False))
     env.side_dodge = bool(getattr(model, 'sekiro_side_dodge', False))
-    prober = Prober(env, args.attack, list(args.conditions), trials)
-    target = args.trials_per_condition * len(args.conditions)
+    prober = Prober(env, args.attack, list(args.conditions), trials, window=args.window)
+    target = args.trials_per_condition * len(args.conditions) * len(args.attack)
     episodes = 0
     try:
         while prober.trials < target:
