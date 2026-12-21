@@ -96,6 +96,19 @@ class PerilousCounterPolicy(PerilousExplorationPolicy):
         return logits if bonus is None else logits+bonus.to(logits.dtype)
 
 
+class LabCounterPolicy(PerilousCounterPolicy):
+    """PerilousCounterPolicy plus the attack-lab responses (Dec 20, 422 scripted trials).
+
+    3065 lands ~0.3 s: deflect at 0.25 s 0/7 hit, backstep at 0.2 s 0/6 (no input 8/8).
+    3071 lands ~0.25 s: backstep at 0.2 s 0/4 (no input 4/4). 3007: jump at 0.3 s 0/8 (no input 9/9).
+    Windows are about one 10 Hz tick wide so a decision falls inside each.
+    """
+    COUNTERS=PerilousCounterPolicy.COUNTERS+(
+        (3065,(.12,.26),{2:3.0,4:2.0}),
+        (3071,(.08,.22),{4:3.5}),
+        (3007,(.22,.4),{9:4.0}))
+
+
 def stabilize_actor(model,observations,probabilities,*,target_kl=.03,steps=16,learning_rate=2.5e-5,seed=0):
     """Restore a bounded soft prior on recorded non-grab contexts only.
 
