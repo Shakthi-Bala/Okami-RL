@@ -163,6 +163,7 @@ def main():
     env.action_vocab = tuple(getattr(model, 'sekiro_action_vocab', GENICHIRO_ACTION_VOCAB))
     env.deflect_hold = bool(getattr(model, 'sekiro_deflect_hold', False))
     env.side_dodge = bool(getattr(model, 'sekiro_side_dodge', False))
+    env.backstep_attacks = tuple(getattr(model, 'sekiro_backstep_attacks', ()))
     prober = Prober(env, args.attack, list(args.conditions), trials, window=args.window)
     target = args.trials_per_condition * len(args.conditions) * len(args.attack)
     episodes = 0

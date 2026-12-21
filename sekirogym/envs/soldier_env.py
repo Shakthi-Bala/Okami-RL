@@ -315,6 +315,7 @@ class SoldierEnv(gym.Env):
         if tg is not None and tg.handle != self.target_handle:
             tg = None
         tg = self._hold_through_flicker(tg)
+        self._last_target_action = tg.action_id % 100_000_000 if tg is not None and tg.action_id >= 0 else None
         locked = self.game.target_handle() == self.target_handle
         others = self._nearby_others(me) if me else []
         return me, tg, locked, others
@@ -325,6 +326,9 @@ class SoldierEnv(gym.Env):
     # If True, dodge holds the stick sideways first: a side-step instead of a backstep while locked on.
     # A lunging perilous thrust catches a backstep. Saved on models as sekiro_side_dodge.
     side_dodge = False
+    # Boss attacks that a dodge answers with a backstep even when side_dodge is on (attack lab, Dec 20).
+    # Saved on models as sekiro_backstep_attacks.
+    backstep_attacks = ()
 
     def _hold_through_flicker(self, tg):
         """Report the previous action ID while the boss's reads 9999.
@@ -364,7 +368,7 @@ class SoldierEnv(gym.Env):
         elif name == "guard":
             pad.press("guard")
         elif name == "dodge":
-            if self.side_dodge:
+            if self.side_dodge and getattr(self, '_last_target_action', None) not in self.backstep_attacks:
                 pad.move(1.0, 0.0)
                 time.sleep(0.02)
             pad.tap("dodge")

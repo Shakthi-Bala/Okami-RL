@@ -9,6 +9,11 @@ EVASIVE_ACTIONS = (4, 9)          # dodge, jump
 # Response that counters each attack, measured with scripts/probe_perilous.py (Dec 19): 3025 is a
 # blockable thrust that tracks evasions but is deflected by a guard press ~0.1-0.25 s before it lands.
 COUNTER_RESPONSES = {3025: (2,), 3022: EVASIVE_ACTIONS, 3062: EVASIVE_ACTIONS}
+# Attack lab (Dec 20, 422 trials): fast attacks 3065 (lands ~0.3 s) and 3071 (~0.25 s) are avoided by an
+# early deflect or a backstep; 3007 by a jump (or a side-step). Guard and late deflects fail on all three.
+LAB_RESPONSES = {**COUNTER_RESPONSES, 3065: (2, 4), 3071: (4,), 3007: (9, 4)}
+# Attacks a dodge answers with a backstep; other dodges side-step (3025 and 3007 catch a backstep).
+BACKSTEP_ATTACKS = (3065, 3071)
 OBS_ONEHOT_OFFSET = 9             # hp/posture (4) + distance, dy, attacking (3) + timer, life (2)
 
 
@@ -46,7 +51,7 @@ class PerilousTracker:
         if self.active and action_id != self.active['id']:
             self.active['hit'] |= took_hp > 0   # damage can land on the tick the animation ends
             reward += self._finish()
-        if action_id in PERILOUS_ATTACKS:
+        if action_id in self.responses:
             if self.active is None:
                 self.active = dict(id=action_id, distance=distance, hit=False, evaded=False)
             self.active['hit'] |= took_hp > 0

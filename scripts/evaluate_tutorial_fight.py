@@ -77,6 +77,7 @@ def fight(env, model, folder, seconds, assisted, deterministic=True):
     guard_support=bool(getattr(model,'sekiro_guard_support',False))
     env.deflect_hold=bool(getattr(model,'sekiro_deflect_hold',False))  # controller contract, not assistance
     env.side_dodge=bool(getattr(model,'sekiro_side_dodge',False))
+    env.backstep_attacks=tuple(getattr(model,'sekiro_backstep_attacks',()))
     assisted=assisted or bool(getattr(model,'sekiro_deathblow_assist',False))
 
     # reset() prepares protected combat; the loop below runs the fight without step().

@@ -281,6 +281,7 @@ def main():
     ap.add_argument('--perilous-explore',action='store_true')
     ap.add_argument('--perilous-counters',action='store_true')
     ap.add_argument('--real-life2',action='store_true')
+    ap.add_argument('--lab-counters',action='store_true')
     ap.add_argument('--side-dodge',action='store_true')
     ap.add_argument('--eval-reserve-minutes',type=float,
                     help='Explicit final-evaluation reserve, at least 25 minutes')
@@ -336,7 +337,7 @@ def main():
     state['grab_feature']=args.grab_feature
     state['deflect_hold']=args.deflect_hold
     state.update(life2_start_fraction=args.life2_start_fraction,perilous_bonus=args.perilous_bonus,
-                 perilous_explore=args.perilous_explore,perilous_counters=args.perilous_counters,real_life2=args.real_life2,side_dodge=args.side_dodge)
+                 perilous_explore=args.perilous_explore,perilous_counters=args.perilous_counters,real_life2=args.real_life2,lab_counters=args.lab_counters,side_dodge=args.side_dodge)
     state['prior_data']=str(args.prior_data) if args.prior_data else None
     state_file=folder/'supervisor.json'
     stop=folder/'STOP';pid=args.adopt_pid;failures=0
@@ -432,6 +433,7 @@ def main():
                 if args.perilous_explore:command.append('--perilous-explore')
                 if args.perilous_counters:command.append('--perilous-counters')
                 if args.real_life2:command.append('--real-life2')
+                if args.lab_counters:command.append('--lab-counters')
                 if args.side_dodge:command.append('--side-dodge')
                 if args.prior_data:command.extend(['--prior-data',str(args.prior_data)])
                 if args.guard_support:command.extend(['--guard-support','--guard-mode',args.guard_mode])

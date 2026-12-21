@@ -245,3 +245,60 @@ class RealLife2Tests(unittest.TestCase):
         env = tutorial_env.TutorialGenichiroEnv.__new__(tutorial_env.TutorialGenichiroEnv)
         with self.assertRaises(ValueError):
             tutorial_env.TutorialGenichiroEnv.__init__(env, practice_lives=2, real_life2=True)
+
+
+class LabCounterTests(unittest.TestCase):
+    def test_lab_policy_biases(self):
+        import gymnasium as gym
+        import torch
+        from stable_baselines3 import PPO
+        from sekirogym.policy_prior import LabCounterPolicy
+        from sekirogym.envs.perilous import OBS_ONEHOT_OFFSET
+        from sekirogym.envs.soldier_env import GENICHIRO_ACTION_VOCAB as V
+
+        class Box48(gym.Env):
+            observation_space = gym.spaces.Box(-np.inf, np.inf, (48,), np.float32)
+            action_space = gym.spaces.Discrete(10)
+            def reset(self, *, seed=None, options=None): return np.zeros(48, np.float32), {}
+            def step(self, action): return np.zeros(48, np.float32), 0., True, False, {}
+
+        plain = PPO('MlpPolicy', Box48(), seed=0, device='cpu')
+        lab = PPO(LabCounterPolicy, Box48(), seed=0, device='cpu')
+        lab.policy.load_state_dict(plain.policy.state_dict())
+
+        def gain(attack, seconds, action):
+            obs = np.zeros((1, 48), np.float32); obs[0, OBS_ONEHOT_OFFSET + V.index(attack)] = 1; obs[0, 7] = seconds / 2
+            with torch.no_grad():
+                a, b = (m.policy.get_distribution(torch.tensor(obs)).distribution.logits.numpy()[0] for m in (plain, lab))
+            return (b[action] - b[GUARD]) - (a[action] - a[GUARD])
+
+        self.assertAlmostEqual(gain(3065, .2, 2), 3.0, places=4)
+        self.assertAlmostEqual(gain(3065, .2, 4), 2.0, places=4)
+        self.assertAlmostEqual(gain(3065, .4, 2), 0., places=4)
+        self.assertAlmostEqual(gain(3071, .15, 4), 3.5, places=4)
+        self.assertAlmostEqual(gain(3007, .3, JUMP), 4.0, places=4)
+        self.assertAlmostEqual(gain(3025, .5, 2), 3.5, places=4)       # 3025 counters kept
+
+    def test_lab_tracker_rewards_new_attacks(self):
+        from sekirogym.envs.perilous import LAB_RESPONSES, PerilousTracker
+        tracker = PerilousTracker(.3, responses=LAB_RESPONSES)
+        self.assertAlmostEqual(sum(tracker.update(a, 0, act, 3.) for a, act in [(3071, 4), (3000, GUARD)]), .3)
+        self.assertEqual(sum(tracker.update(a, 0, act, 3.) for a, act in [(3007, GUARD), (3000, GUARD)]), 0.)
+        self.assertEqual(sum(tracker.update(a, 5, act, 3.) for a, act in [(3065, 2), (3000, GUARD)]), 0.)  # hit
+
+    def test_dodge_backsteps_only_against_listed_attacks(self):
+        from sekirogym.envs.soldier_env import SoldierEnv
+        moves = []
+
+        class Pad:
+            def release(self, *a): pass
+            def press(self, *a): pass
+            def tap(self, *a, **k): pass
+            def move(self, x, y): moves.append((x, y))
+
+        env = SoldierEnv.__new__(SoldierEnv)
+        env.pad, env.side_dodge, env.backstep_attacks = Pad(), True, (3065, 3071)
+        env._last_target_action = 3065; env._apply(4)
+        self.assertEqual(moves[-1], (0.0, 0.0))                          # backstep
+        env._last_target_action = 3025; env._apply(4)
+        self.assertEqual(moves[-1], (1.0, 0.0))                          # side-step

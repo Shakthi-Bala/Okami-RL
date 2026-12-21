@@ -156,7 +156,7 @@ class TutorialGuard:
 class TutorialGenichiroEnv(SoldierEnv):
     def __init__(self,target='genichiro_tutorial',practice_lives=1,reward_mode='legacy',
                  guard_support=False,guard_mode='idle',diagnostics_path=None,optimizer_pause='menu',
-                 life2_start_fraction=0.,life2_hp_range=(.25,.8),perilous_bonus=0.,perilous_counters=False,real_life2=False,**kwargs):
+                 life2_start_fraction=0.,life2_hp_range=(.25,.8),perilous_bonus=0.,perilous_counters=False,real_life2=False,lab_counters=False,**kwargs):
         if reward_mode not in ('legacy','net-posture','engagement'):raise ValueError('Unknown reward mode')
         if real_life2 and not life2_start_fraction:raise ValueError('real_life2 needs second-life starts')
         self.reward_mode=reward_mode
@@ -185,8 +185,9 @@ class TutorialGenichiroEnv(SoldierEnv):
         # Second-life starts begin with a scripted real deathblow, so Genichiro opens his real
         # second life as in real fights (a long rage combo, action 41500), not an HP refill.
         self.real_life2=bool(real_life2)
-        from sekirogym.envs.perilous import COUNTER_RESPONSES,PerilousTracker
-        self.perilous=PerilousTracker(perilous_bonus,responses=COUNTER_RESPONSES if perilous_counters else None)
+        from sekirogym.envs.perilous import COUNTER_RESPONSES,LAB_RESPONSES,PerilousTracker
+        responses=LAB_RESPONSES if lab_counters else COUNTER_RESPONSES if perilous_counters else None
+        self.perilous=PerilousTracker(perilous_bonus,responses=responses)
         self.guardian=None
         self.menu_paused=False
         self.combat_ready=False
