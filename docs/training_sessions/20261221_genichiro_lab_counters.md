@@ -36,7 +36,7 @@ first-life practice episodes drifted from 27% to 22%.
 
 | Policy | Fights | First deathblows | Mean boss damage | Mean combat time |
 |---|---:|---:|---:|---:|
-| `v27_final` | 10 | **1** (telemetry; batch 2 fight 5) | **29.5%** | 35.0 s |
+| `v27_final` | 10 | **1** (video-verified; batch 2 fight 5) | **29.5%** | 35.0 s |
 | `v29_final` (sha 04f522f8) | 10 | 0 | 23.6% | 31.7 s |
 
 ## Verdict
