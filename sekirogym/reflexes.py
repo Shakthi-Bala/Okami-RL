@@ -8,6 +8,7 @@ reflexes are reported as policy + reflexes, never as the policy alone.
 """
 import json
 import math
+import random
 import threading
 import time
 
@@ -24,6 +25,10 @@ LAB_REFLEXES = {
     3068: ('hold_guard', 0.),   # 0/9 (dodge_back 6/9)
     3028: ('hold_guard', 0.),   # 0/3 (no input 2/3)
 }
+# Training-only trials: 3025 deflects at .52 s fail when the Wolf's action reads 790060 at the attack start
+# (7/7 hit in Dec 22 real fights, vs 1/15 from 790040). Rotate candidates there to measure a better response.
+EXPLORE_3025 = {(3025, 790060): (('deflect', .52), ('deflect', .40), ('jump', .30), ('dodge_left', .45),
+                                 ('hold_guard', 0.))}
 RESPONSES = ('idle', 'deflect', 'hold_guard', 'dodge_left', 'dodge_right', 'dodge_back', 'jump')
 
 
@@ -47,9 +52,10 @@ def boss_action(target):
 class Reflexes:
     """Plays `table` responses while `enabled` is set. `env.reflex_active` blocks the policy's inputs."""
 
-    def __init__(self, env, table=None, near=6., window=1.6, log=None):
+    def __init__(self, env, table=None, near=6., window=1.6, log=None, explore=None):
         self.env, self.table = env, dict(LAB_REFLEXES if table is None else table)
-        for kind, _ in self.table.values():
+        self.explore = dict(explore or {})
+        for kind, _ in list(self.table.values()) + [o for options in self.explore.values() for o in options]:
             if kind not in RESPONSES:
                 raise ValueError(f'unknown response {kind!r}')
         self.near, self.window, self.log = near, window, log
@@ -113,8 +119,14 @@ class Reflexes:
                 if current:
                     self._finish(current, 'chained')
                 kind, delay = self.table[aid]
+                player_action = getattr(me, 'action_id', None)
+                options = self.explore.get((aid, player_action))
+                if options:
+                    kind, delay = random.choice(options)   # uniform: the trainer restarts every chunk
                 current = dict(attack=aid, kind=kind, delay=delay, start=now, pressed=None, ended=None,
-                               hp=me.hp, distance=round(math.hypot(me.x - tg.x, me.z - tg.z), 2))
+                               hp=me.hp, distance=round(math.hypot(me.x - tg.x, me.z - tg.z), 2),
+                               player_action=player_action, player_posture=getattr(me, 'posture', None),
+                               explored=bool(options))
                 self.env.pad.release('guard')
                 self.env.pad.move(0., 0.)
                 self.env.reflex_active = True
@@ -148,9 +160,9 @@ class Reflexes:
                 f.write(json.dumps(row) + '\n')
 
 
-def attach_to_training_env(env, table=None, log=None):
+def attach_to_training_env(env, table=None, log=None, explore=EXPLORE_3025):
     """Enable reflexes only between a finished reset() and the episode's end."""
-    reflexes = Reflexes(env, table, log=log)
+    reflexes = Reflexes(env, table, log=log, explore=explore)
     reset, step = env.reset, env.step
 
     def reset_with_reflexes(*args, **kwargs):

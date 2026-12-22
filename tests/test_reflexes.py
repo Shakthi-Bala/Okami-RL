@@ -107,6 +107,18 @@ class ReflexTests(unittest.TestCase):
         self.assertEqual(len(jumps), 1)
         self.assertAlmostEqual(jumps[0][2] - env.game.start, .9, delta=.06)
 
+    def test_explore_picks_from_options_in_matching_state(self):
+        def run(player_action):
+            env = make_env([(0, 0), (.1, 3007), (.6, 0)])
+            env.game.read_player = lambda: SimpleNamespace(x=0., z=0., hp=100, action_id=player_action, posture=50)
+            reflexes = Reflexes(env, explore={(3007, 7): (('deflect', .1), ('dodge_left', .1))})
+            reflexes.enabled.set()
+            time.sleep(.8)
+            reflexes.close()
+            return [e[1] for e in env.pad.events if e[0] == 'tap']
+        self.assertIn(run(7), (['guard'], ['dodge']))
+        self.assertEqual(run(8), ['jump'])   # other states keep the table response
+
     def test_disabled_does_nothing(self):
         env = make_env([(0, 0), (.1, 3007), (.9, 0)])
         reflexes = Reflexes(env)
