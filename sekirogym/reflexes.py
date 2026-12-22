@@ -20,6 +20,9 @@ LAB_REFLEXES = {
     3007: ('jump', .30),        # 0/14 (no input 9/15)
     3022: ('jump', .30),        # 0/4 (no input 5/5)
     3006: ('hold_guard', 0.),   # 1/12 (no input 4/12)
+    # Added Dec 22 after the first real fights with reflexes (3068 did 7 hits in 10 fights):
+    3068: ('hold_guard', 0.),   # 0/9 (dodge_back 6/9)
+    3028: ('hold_guard', 0.),   # 0/3 (no input 2/3)
 }
 RESPONSES = ('idle', 'deflect', 'hold_guard', 'dodge_left', 'dodge_right', 'dodge_back', 'jump')
 
