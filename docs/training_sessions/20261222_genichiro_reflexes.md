@@ -96,3 +96,40 @@ fights. Training stopped here; the afternoon went to real fights with `v27_final
 **Guarding lab (aborted).** A probe with a Wolf that only holds guard (`--driver guard`) got no
 trials in 3 episodes: Genichiro idled (action 21000) 4 m away, and the guarding Wolf reads
 790010, not 790060. So 790060 is not plain guarding; its meaning is still unknown.
+
+## Afternoon: 85 more real fights with `v27_final`
+
+`runs/genichiro_20261222/reflex_eval_b3`–`b9`, 12:52–18:36 Eastern, seeds 20261233–20261239. Each
+batch alternates the same checkpoint without reflexes, with reflexes, with reflexes (5 rounds).
+Batch 3 stopped after 7 fights (pause-menu check failed); batch 7 after 3 (the game did not close
+for the save restore; the next batch restored it, and the live save was checked against the
+pre-fight checkpoint).
+
+## All real fights today with `v27_final` (batches 1–9 and the midday `v27_final` arm)
+
+| Policy | Fights | First deathblows | Mean boss damage | Mean combat time |
+|---|---:|---:|---:|---:|
+| `v27_final` | 39 | 2 (5%) | 29.7% | 31.5 s |
+| `v27_final` + reflexes | 71 | **16 (23%)** | **45.3%** | **59.6 s** |
+
+All 18 first deathblows were checked on video (two red boss-life markers become one red and one grey,
+then the second-life line "I … will not be defeated… I cannot!"). One-sided Fisher exact test on
+deathblows, reflexes vs none: p = 0.014. Before today `v27_final` alone had 4 in 30 (Dec 19–21).
+
+Per batch (without / with reflexes): b1 0/5, 2/5; b2 0/5, 0/5; noon –, 1/5; b3 0/3, 2/4; b4 0/5, 3/10;
+b5 2/5, 3/10; b6 0/5, 1/10; b7 0/1, 1/2; b8 0/5, 1/10; b9 0/5, 2/10.
+
+**Full two-life wins: 0.** In the 18 second lives the Wolf started with 16–320 of 320 HP (median 148),
+survived 0.6–70 s (median 14 s) and took at most 35% of Genichiro's second health bar (batch 6 fight
+15, the only one above 13%). The last hit came from the grab 4100 (4), the rage combo 41500 (4), 3067
+(4), 3020 (2) and others. The Wolf has no healing in the prologue.
+
+## Verdict
+
+- Playing the agent's own lab responses as reflexes is the first change since December 19 that
+  clearly helps in real fights: first deathblows 5% → 23%, combat time doubled.
+- Fine-tuning `v27_final` (v28, v29, v30) keeps losing in real fights even when practice improves
+  (v30: 5 practice wins, 0/5 real deathblows). Practice gains do not transfer.
+- The open problem is the second life. Next: lab trials and reflexes for 4100, 41500 and 3067 (they
+  need second-life starts), find what Wolf state 790060 is (3025 deflects fail from it), and a reflex
+  for 3030 (11% of damage, none yet).
