@@ -69,3 +69,30 @@ to find one that works.
 settings as v29 (engagement reward, lr 1.25e-5, entropy 0.02, two practice lives, half of resets
 in the second life, side-dodge) except no lab counters, perilous counters or perilous bonus,
 which the reflexes replace.
+06:10–11:58 Eastern: 195 episodes, 91,118 steps, **5 practice wins** (two simulated lives in one
+episode; v29 had 0 in 254 episodes). Saved as `runs/genichiro_20261222/v30_noon.zip`
+(sha 1235c922).
+
+Reflexes in practice (hit / pressed): 3068 0/252, 3007 1/277, 3071 3/125, 3028 2/129,
+3022 4/79, 3006 17/388, 3065 27/193, 3025 50/384. 3025 from state 790060: deflect 0.52 s 6/10,
+deflect 0.40 s 8/17, jump 5/12, hold guard 5/13, side-dodge 6/16. No response fixes that state.
+
+## Midday real fights: v30 against `v27_final`, both with reflexes
+
+`runs/genichiro_20261222/v30_noon_eval`, seed 20261224, alternating.
+
+| Policy | Fights | First deathblows | Mean boss damage | Mean combat time |
+|---|---:|---:|---:|---:|
+| `v27_final` + reflexes | 5 | **1** (video-verified: fight 1) | **53.0%** | **65.0 s** |
+| v30 (91k steps) + reflexes | 5 | 0 | 22.0% | 30.6 s |
+
+The fourth fine-tune in a row (v28, v29, v30) that improved in practice and got worse in real
+fights. Training stopped here; the afternoon went to real fights with `v27_final`.
+
+**Second lives.** In all three first deathblows today the Wolf entered the second life with
+128, 32 and 128 of 320 HP and died to the grab 4100 (2 hits), 3076, or the rage combo 41500 and
+3020. Losing less HP in the first life matters more than the second-life opening.
+
+**Guarding lab (aborted).** A probe with a Wolf that only holds guard (`--driver guard`) got no
+trials in 3 episodes: Genichiro idled (action 21000) 4 m away, and the guarding Wolf reads
+790010, not 790060. So 790060 is not plain guarding; its meaning is still unknown.
