@@ -77,10 +77,24 @@ class Reflexes:
         self.enabled.clear()
         self.thread.join(timeout=2)
 
+    def _paused(self):
+        env = self.env
+        guardian = getattr(env, 'guardian', None)
+        return bool(getattr(env, '_process_pause', None) or getattr(env, 'menu_paused', False)
+                    or getattr(guardian, 'optimizer_paused', False))
+
     def _loop(self):
         previous, current = None, None
+        last = time.perf_counter()
         while not self.stop.is_set():
             time.sleep(.005)
+            now = time.perf_counter()
+            elapsed, last = now - last, now
+            if self._paused():
+                # The game is frozen (optimizer or menu pause): freeze the reflex clock and send nothing.
+                if current:
+                    current['start'] += elapsed
+                continue
             if not self.enabled.is_set():
                 if current:
                     self._finish(current, 'disabled')
@@ -95,7 +109,6 @@ class Reflexes:
             aid = boss_action(tg)
             if aid == FLICKER_ID:
                 continue
-            now = time.perf_counter()
             if aid != previous and aid in self.table and math.hypot(me.x - tg.x, me.z - tg.z) <= self.near:
                 if current:
                     self._finish(current, 'chained')

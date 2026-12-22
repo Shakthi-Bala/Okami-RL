@@ -92,6 +92,21 @@ class ReflexTests(unittest.TestCase):
         self.assertEqual(kinds[-1], ('move', (0., 0.)))
         self.assertIn(('release', 'guard'), kinds[kinds.index(('press', 'guard')):])
 
+    def test_pause_freezes_reflex_clock(self):
+        env = make_env([(0, 0), (.1, 3007), (2., 0)])
+        reflexes = Reflexes(env)
+        reflexes.enabled.set()
+        time.sleep(.2)
+        env.menu_paused = True
+        time.sleep(.5)
+        self.assertFalse([e for e in env.pad.events if e[0] == 'tap'])
+        env.menu_paused = False
+        time.sleep(.5)
+        reflexes.close()
+        jumps = [e for e in env.pad.events if e[:2] == ('tap', 'jump')]
+        self.assertEqual(len(jumps), 1)
+        self.assertAlmostEqual(jumps[0][2] - env.game.start, .9, delta=.06)
+
     def test_disabled_does_nothing(self):
         env = make_env([(0, 0), (.1, 3007), (.9, 0)])
         reflexes = Reflexes(env)
