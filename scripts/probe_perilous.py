@@ -12,31 +12,17 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 
-# The boss action ID reads 9999 for ~15 ms inside some attacks; it does not end them.
-FLICKER_ID = 9999
-# name -> (kind, delay in seconds after the attack starts)
+from sekirogym.reflexes import FLICKER_ID, RESPONSES, respond
+
 DEFAULT_CONDITIONS = ('idle@0', 'deflect@.30', 'deflect@.38', 'deflect@.45', 'deflect@.52', 'deflect@.60',
                       'dodge_left@.35', 'dodge_left@.45', 'dodge_right@.35', 'dodge_right@.45')
 
 
 def parse_condition(text):
     kind, delay = text.split('@')
-    if kind not in ('idle', 'deflect', 'hold_guard', 'dodge_left', 'dodge_right', 'dodge_back', 'jump'):
+    if kind not in RESPONSES:
         raise ValueError(f'unknown response {kind!r}')
     return kind, float(delay)
-
-
-def respond(pad, kind):
-    if kind == 'deflect':
-        pad.tap('guard', .06)
-    elif kind == 'hold_guard':
-        pad.press('guard')
-    elif kind in ('dodge_left', 'dodge_right', 'dodge_back'):
-        pad.move(*{'dodge_left': (-1., 0.), 'dodge_right': (1., 0.), 'dodge_back': (0., 0.)}[kind])
-        time.sleep(.02)
-        pad.tap('dodge')
-    elif kind == 'jump':
-        pad.tap('jump')
 
 
 class Prober:

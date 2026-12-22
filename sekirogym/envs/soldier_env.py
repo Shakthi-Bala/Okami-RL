@@ -346,6 +346,8 @@ class SoldierEnv(gym.Env):
         return tg
 
     def _apply(self, a: int) -> None:
+        if getattr(self, 'reflex_active', False):  # a reflex owns the controller (sekirogym/reflexes.py)
+            return
         name = ACTIONS[a]
         pad = self.pad
         holding = name == "guard" or (name == "deflect" and self.deflect_hold)

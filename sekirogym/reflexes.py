@@ -1,0 +1,154 @@
+"""Reflexes: scripted responses to known Genichiro attacks, played at the timing the agent measured.
+
+The responses come from the agent's own experiments (scripts/probe_perilous.py, Dec 19-20): for each
+attack, the response and delay with the lowest hit rate. A 5 ms thread watches the boss action; when
+a listed attack starts near the Wolf, it takes the controller, plays the response at its delay, and
+hands control back when the attack ends. The policy's inputs are ignored meanwhile. Results with
+reflexes are reported as policy + reflexes, never as the policy alone.
+"""
+import json
+import math
+import threading
+import time
+
+FLICKER_ID = 9999     # the boss action reads 9999 for ~15 ms inside some attacks; it does not end them
+# attack -> (response, delay in seconds after the attack starts); hit rates are from the probe trials
+LAB_REFLEXES = {
+    3025: ('deflect', .52),     # 2/14 hit (no input 11/15)
+    3065: ('deflect', .25),     # 0/7 (no input 8/8)
+    3071: ('dodge_back', .20),  # 0/4 (no input 4/5)
+    3007: ('jump', .30),        # 0/14 (no input 9/15)
+    3022: ('jump', .30),        # 0/4 (no input 5/5)
+    3006: ('hold_guard', 0.),   # 1/12 (no input 4/12)
+}
+RESPONSES = ('idle', 'deflect', 'hold_guard', 'dodge_left', 'dodge_right', 'dodge_back', 'jump')
+
+
+def respond(pad, kind):
+    if kind == 'deflect':
+        pad.tap('guard', .06)
+    elif kind == 'hold_guard':
+        pad.press('guard')
+    elif kind in ('dodge_left', 'dodge_right', 'dodge_back'):
+        pad.move(*{'dodge_left': (-1., 0.), 'dodge_right': (1., 0.), 'dodge_back': (0., 0.)}[kind])
+        time.sleep(.02)
+        pad.tap('dodge')
+    elif kind == 'jump':
+        pad.tap('jump')
+
+
+def boss_action(target):
+    return target.action_id % 100_000_000 if target.action_id >= 0 else target.action_id
+
+
+class Reflexes:
+    """Plays `table` responses while `enabled` is set. `env.reflex_active` blocks the policy's inputs."""
+
+    def __init__(self, env, table=None, near=6., window=1.6, log=None):
+        self.env, self.table = env, dict(LAB_REFLEXES if table is None else table)
+        for kind, _ in self.table.values():
+            if kind not in RESPONSES:
+                raise ValueError(f'unknown response {kind!r}')
+        self.near, self.window, self.log = near, window, log
+        self.enabled, self.stop = threading.Event(), threading.Event()
+        self.fired = 0
+        self.counts = {}
+        env.reflex_active = False
+        self.thread = threading.Thread(target=self._loop, daemon=True)
+        self.thread.start()
+
+    def _read(self):
+        env = self.env
+        me = env.game.read_player()
+        tg = env.game._read_chr(env.target_ins) if getattr(env, 'target_ins', None) else None
+        return me, tg
+
+    def _release(self):
+        pad = self.env.pad
+        pad.release('guard')
+        pad.move(0., 0.)
+        self.env.reflex_active = False
+
+    def close(self):
+        self.stop.set()
+        self.enabled.clear()
+        self.thread.join(timeout=2)
+
+    def _loop(self):
+        previous, current = None, None
+        while not self.stop.is_set():
+            time.sleep(.005)
+            if not self.enabled.is_set():
+                if current:
+                    self._finish(current, 'disabled')
+                previous = current = None
+                continue
+            try:
+                me, tg = self._read()
+            except Exception:
+                continue
+            if not me or not tg:
+                continue
+            aid = boss_action(tg)
+            if aid == FLICKER_ID:
+                continue
+            now = time.perf_counter()
+            if aid != previous and aid in self.table and math.hypot(me.x - tg.x, me.z - tg.z) <= self.near:
+                if current:
+                    self._finish(current, 'chained')
+                kind, delay = self.table[aid]
+                current = dict(attack=aid, kind=kind, delay=delay, start=now, pressed=None, ended=None,
+                               hp=me.hp, distance=round(math.hypot(me.x - tg.x, me.z - tg.z), 2))
+                self.env.pad.release('guard')
+                self.env.pad.move(0., 0.)
+                self.env.reflex_active = True
+            previous = aid
+            if not current:
+                continue
+            t = now - current['start']
+            if aid != current['attack']:
+                current['ended'] = current['ended'] or t
+            else:
+                current['ended'] = None
+            if current['pressed'] is None and t >= current['delay'] and current['ended'] is None:
+                if current['kind'] != 'idle':
+                    respond(self.env.pad, current['kind'])
+                current['pressed'] = round(t, 3)
+            current['hp_after'] = me.hp
+            ended = current['ended'] is not None and t - current['ended'] >= .04
+            if ended or t >= self.window:
+                self._finish(current, 'ended' if ended else 'window')
+                current = None
+
+    def _finish(self, current, how):
+        self._release()
+        self.fired += current['pressed'] is not None
+        key = (current['attack'], current['kind'])
+        self.counts[key] = self.counts.get(key, 0) + 1
+        if self.log:
+            row = {k: v for k, v in current.items() if k != 'start'}
+            row.update(how=how, hit=current.get('hp_after', current['hp']) < current['hp'], wall_time=time.time())
+            with open(self.log, 'a') as f:
+                f.write(json.dumps(row) + '\n')
+
+
+def attach_to_training_env(env, table=None, log=None):
+    """Enable reflexes only between a finished reset() and the episode's end."""
+    reflexes = Reflexes(env, table, log=log)
+    reset, step = env.reset, env.step
+
+    def reset_with_reflexes(*args, **kwargs):
+        reflexes.enabled.clear()
+        result = reset(*args, **kwargs)
+        reflexes.enabled.set()
+        return result
+
+    def step_with_reflexes(action):
+        result = step(action)
+        if result[2] or result[3]:
+            reflexes.enabled.clear()
+        return result
+
+    env.reset, env.step = reset_with_reflexes, step_with_reflexes
+    env.reflexes = reflexes
+    return reflexes

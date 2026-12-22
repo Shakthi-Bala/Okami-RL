@@ -70,7 +70,7 @@ def prepare_fight_start(env):
         raise RuntimeError('Full-fight preparation lock did not survive pause')
 
 
-def fight(env, model, folder, seconds, assisted, deterministic=True):
+def fight(env, model, folder, seconds, assisted, deterministic=True, reflexes=None):
     from sekirogym.game import SekiroMemory
     from sekirogym.envs.soldier_env import _Track
     from sekirogym.hybrid import guard_idle_action
@@ -116,6 +116,10 @@ def fight(env, model, folder, seconds, assisted, deterministic=True):
             if env.game.target_handle()!=env.target_handle:
                 raise RuntimeError('Evaluation setup lost boss lock-on; attempt not released to policy')
             started = time.monotonic()
+            if reflexes:
+                reflexes.log = folder/'reflexes.jsonl'
+                fired_before = reflexes.fired
+                reflexes.enabled.set()
             if getattr(env,'observation_history',None):env.observation_history.clear()
             missing_since = None
             assist_until = 0.
@@ -135,7 +139,8 @@ def fight(env, model, folder, seconds, assisted, deterministic=True):
                     env.life = evidence.phase
                     row = dict(seconds=now-started, player=asdict(me) if me else None,
                                boss=asdict(boss) if boss else None, locked=locked,
-                               observed_phase=evidence.phase, action=None)
+                               observed_phase=evidence.phase, action=None,
+                               reflex_active=bool(getattr(env,'reflex_active',False)))
                     if not me or me.dead:
                         result = 'player_dead' if me else 'player_unavailable_requires_review'
                     elif me.x>0:
@@ -188,12 +193,16 @@ def fight(env, model, folder, seconds, assisted, deterministic=True):
                     next_tick += env.dt
                     time.sleep(max(0, next_tick-time.monotonic()))
     finally:
+        if reflexes:
+            reflexes.enabled.clear()
+            time.sleep(.05)
         env.pad.release_all()
         if capture is not None:
             stop_capture(capture, stop)
     return dict(result=result, seconds=time.monotonic()-started if started else 0,
                 evidence=asdict(evidence), deathblow_inputs=deathblow_inputs,
-                guard_assistance=guard_support,
+                guard_assistance=guard_support, reflexes=bool(reflexes),
+                reflexes_fired=reflexes.fired-fired_before if reflexes and started else 0,
                 deathblow_assist=assisted, verified_full_win=False,
                 review_required=True, video=str(video), capture_exit_code=capture.returncode)
 
@@ -209,6 +218,9 @@ def main():
     ap.add_argument('--deadline-epoch',type=float,default=float('inf'))
     ap.add_argument('--stochastic',action='store_true',help='Sample the frozen policy, matching training action selection')
     ap.add_argument('--seed',type=int,default=20261028,help='Policy sampling seed; does not make game physics deterministic')
+    ap.add_argument('--reflexes-for', type=int, action='append', default=[],
+                    help='index of a --checkpoint that plays with lab reflexes (sekirogym/reflexes.py); '
+                         'reported as policy + reflexes')
     ap.add_argument('--deathblow-assist', action='store_true',
                     help='explicitly add a scripted attack when posture breaks; logged as assistance')
     args = ap.parse_args()
@@ -233,6 +245,8 @@ def main():
                         temperature=getattr(model.policy,'temperature',1.),
                         guard_mode=getattr(model,'sekiro_guard_mode','idle'),
                         deathblow_assist=args.deathblow_assist or bool(getattr(model,'sekiro_deathblow_assist',False)))
+    for index, metadata in enumerate(policies):
+        metadata['reflexes'] = index in args.reflexes_for
     folder = args.output_dir or ROOT/'recordings'/('genichiro_eval_'+dt.datetime.now(dt.timezone.utc).strftime('%Y%m%d_%H%M%S'))
     folder.mkdir(parents=True)
     report = dict(policy=policies[0]['path'], policy_sha256=policies[0]['sha256'],policies=policies,
@@ -245,6 +259,11 @@ def main():
     try:
         env = TutorialGenichiroEnv()
         env.stop_file = folder/'STOP'
+        reflexes = None
+        if args.reflexes_for:
+            from sekirogym.reflexes import Reflexes
+            reflexes = Reflexes(env)
+            report['reflex_table'] = {str(k): v for k, v in reflexes.table.items()}
         for number,policy_index in enumerate(evaluation_order(len(models),args.attempts),1):
             if env.stop_file.exists():
                 break
@@ -260,7 +279,8 @@ def main():
             report['checkpoint_restored'] = False
             try:
                 row = fight(env, model, folder/f'attempt_{number:02}', args.fight_seconds, args.deathblow_assist,
-                            deterministic=not args.stochastic)
+                            deterministic=not args.stochastic,
+                            reflexes=reflexes if policy_index in args.reflexes_for else None)
             except Exception as exc:
                 row = dict(result='evaluation_error', error=f'{type(exc).__name__}: {exc}', verified_full_win=False)
             finally:
@@ -268,7 +288,7 @@ def main():
                 restore_attempt_checkpoint(env, restore_checkpoint)
                 report['checkpoint_restored'] = True
             row.update(policy=policies[policy_index]['path'],policy_sha256=policies[policy_index]['sha256'],
-                       policy_index=policy_index,deterministic=not args.stochastic,
+                       policy_index=policy_index,reflexes=policy_index in args.reflexes_for,deterministic=not args.stochastic,
                        policy_seed=sampling_seed if args.stochastic else None)
             report['attempts'].append(row)
             (folder/'evaluation.json').write_text(json.dumps(report,indent=2))
