@@ -245,6 +245,8 @@ def main():
                         temperature=getattr(model.policy,'temperature',1.),
                         guard_mode=getattr(model,'sekiro_guard_mode','idle'),
                         deathblow_assist=args.deathblow_assist or bool(getattr(model,'sekiro_deathblow_assist',False)))
+    # Models trained with reflexes always play with them.
+    args.reflexes_for = sorted(set(args.reflexes_for) | {i for i, m in enumerate(models) if getattr(m, 'sekiro_reflexes', False)})
     for index, metadata in enumerate(policies):
         metadata['reflexes'] = index in args.reflexes_for
     folder = args.output_dir or ROOT/'recordings'/('genichiro_eval_'+dt.datetime.now(dt.timezone.utc).strftime('%Y%m%d_%H%M%S'))

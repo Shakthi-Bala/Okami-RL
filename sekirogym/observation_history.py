@@ -108,7 +108,7 @@ def expand_policy(source, length, *, grab_feature=False, temperature=1.):
     model.policy.optimizer.load_state_dict(optimizer)
     for name in ('sekiro_action_vocab', 'sekiro_guard_support', 'sekiro_guard_mode',
                  'sekiro_deathblow_assist', 'sekiro_deflect_hold', 'sekiro_side_dodge',
-                 'sekiro_backstep_attacks'):
+                 'sekiro_backstep_attacks', 'sekiro_reflexes'):
         if hasattr(source, name):
             setattr(model, name, copy.deepcopy(getattr(source, name)))
     model.sekiro_history_length = length
