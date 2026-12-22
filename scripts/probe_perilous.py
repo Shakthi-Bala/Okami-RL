@@ -26,10 +26,10 @@ def parse_condition(text):
 
 
 class Prober:
-    def __init__(self, env, attacks, conditions, out, near=6., window=1.6):
+    def __init__(self, env, attacks, conditions, out, near=6., window=1.6, player_state=None):
         self.attacks = (attacks,) if isinstance(attacks, int) else tuple(attacks)
         self.env, self.conditions, self.out = env, conditions, out
-        self.near, self.window = near, window
+        self.near, self.window, self.player_state = near, window, player_state
         self.active = threading.Event()      # set while an episode is running
         self.busy = threading.Event()        # set while a probe owns the controller
         self.stop = threading.Event()
@@ -65,6 +65,8 @@ class Prober:
                 continue
             started = aid in self.attacks and previous != aid
             previous = aid
+            if self.player_state is not None and getattr(me, 'action_id', None) != self.player_state:
+                started = False
             if started and math.hypot(me.x - tg.x, me.z - tg.z) <= self.near:
                 self._probe(time.perf_counter(), me, tg, aid)
                 previous = aid
@@ -107,7 +109,7 @@ class Prober:
         row = dict(attack=attack, condition=name, kind=kind, delay=delay, pressed=pressed, start_distance=round(
             math.hypot(me0.x - tg0.x, me0.z - tg0.z), 2), hp_before=me0.hp, hp_after=samples[-1][1] if samples else None,
             hit=hp_drop is not None, hit_time=hp_drop, posture_time=posture_drop, attack_end=ended,
-            episode=getattr(env, 'episode', None), wall_time=time.time(), samples=samples)
+            player_action=getattr(me0, 'action_id', None), episode=getattr(env, 'episode', None), wall_time=time.time(), samples=samples)
         with self.out.open('a') as f:
             f.write(json.dumps(row) + '\n')
         self.counts[attack, name] += 1
@@ -128,6 +130,9 @@ def main():
     ap.add_argument('--seconds', type=float, default=180)
     ap.add_argument('--deadline-epoch', type=float, required=True)
     ap.add_argument('--seed', type=int, default=0)
+    ap.add_argument('--driver', choices=('policy', 'guard'), default='policy',
+                    help="who plays between probes: the checkpoint, or a Wolf that only holds guard")
+    ap.add_argument('--player-state', type=int, help="probe only attacks that start while the Wolf's action reads this ID")
     args = ap.parse_args()
     for c in args.conditions:
         parse_condition(c)
@@ -150,7 +155,7 @@ def main():
     env.deflect_hold = bool(getattr(model, 'sekiro_deflect_hold', False))
     env.side_dodge = bool(getattr(model, 'sekiro_side_dodge', False))
     env.backstep_attacks = tuple(getattr(model, 'sekiro_backstep_attacks', ()))
-    prober = Prober(env, args.attack, list(args.conditions), trials, window=args.window)
+    prober = Prober(env, args.attack, list(args.conditions), trials, window=args.window, player_state=args.player_state)
     target = args.trials_per_condition * len(args.conditions) * len(args.attack)
     episodes = 0
     try:
@@ -164,7 +169,7 @@ def main():
             while True:
                 if time.time() > args.deadline_epoch:
                     break
-                action = int(model.predict(obs, deterministic=False)[0])
+                action = 3 if args.driver == 'guard' else int(model.predict(obs, deterministic=False)[0])
                 obs, _, term, trunc, info = env.step(action)
                 if term or trunc:
                     break
