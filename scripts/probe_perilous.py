@@ -210,4 +210,12 @@ def main():
 
 
 if __name__ == '__main__':
-    main()
+    import os, traceback
+    code = 0
+    try:
+        main()
+    except BaseException:
+        traceback.print_exc()
+        code = 1
+    sys.stdout.flush(); sys.stderr.flush()
+    os._exit(code)   # env threads (guard, menu monitor) are not daemons and kept a failed run alive for hours
