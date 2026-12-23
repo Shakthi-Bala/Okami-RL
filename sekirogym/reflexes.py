@@ -55,7 +55,7 @@ class Reflexes:
     def __init__(self, env, table=None, near=6., window=1.6, log=None, explore=None):
         self.env, self.table = env, dict(LAB_REFLEXES if table is None else table)
         self.explore = dict(explore or {})
-        for kind, _ in list(self.table.values()) + [o for options in self.explore.values() for o in options]:
+        for kind, *_ in list(self.table.values()) + [o for options in self.explore.values() for o in options]:
             if kind not in RESPONSES:
                 raise ValueError(f'unknown response {kind!r}')
         self.near, self.window, self.log = near, window, log
@@ -118,12 +118,13 @@ class Reflexes:
             if aid != previous and aid in self.table and math.hypot(me.x - tg.x, me.z - tg.z) <= self.near:
                 if current:
                     self._finish(current, 'chained')
-                kind, delay = self.table[aid]
+                kind, delay, *rest = self.table[aid]
+                window = rest[0] if rest else self.window   # long combos can hold the response longer
                 player_action = getattr(me, 'action_id', None)
                 options = self.explore.get((aid, player_action))
                 if options:
-                    kind, delay = random.choice(options)   # uniform: the trainer restarts every chunk
-                current = dict(attack=aid, kind=kind, delay=delay, start=now, pressed=None, ended=None,
+                    kind, delay = random.choice(options)[:2]   # uniform: the trainer restarts every chunk
+                current = dict(attack=aid, kind=kind, delay=delay, window=window, start=now, pressed=None, ended=None,
                                hp=me.hp, distance=round(math.hypot(me.x - tg.x, me.z - tg.z), 2),
                                player_action=player_action, player_posture=getattr(me, 'posture', None),
                                explored=bool(options))
@@ -144,7 +145,7 @@ class Reflexes:
                 current['pressed'] = round(t, 3)
             current['hp_after'] = me.hp
             ended = current['ended'] is not None and t - current['ended'] >= .04
-            if ended or t >= self.window:
+            if ended or t >= current['window']:
                 self._finish(current, 'ended' if ended else 'window')
                 current = None
 
