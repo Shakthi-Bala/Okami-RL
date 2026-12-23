@@ -319,6 +319,7 @@ def main() -> None:
     ap.add_argument('--perilous-bonus',type=float,default=0.,help='Reward for evading a perilous attack unhurt with dodge/jump')
     ap.add_argument('--side-dodge',action='store_true',help='Dodge = side-step (stick right + dodge), saved on the model')
     ap.add_argument('--lab-counters',action='store_true',help='Attack-lab responses: counters for 3065, 3071 and 3007 too, and a backstep dodge against 3065 and 3071 (implies --perilous-counters)')
+    ap.add_argument('--reflexes',action='store_true',help='Lab reflexes play scripted responses to six attacks (sekirogym/reflexes.py); label results policy + reflexes')
     ap.add_argument('--real-life2',action='store_true',help='Second-life starts begin with a scripted real deathblow (real second-life opening)')
     ap.add_argument('--perilous-counters',action='store_true',help='Per-attack counters: deflect 3025, dodge/jump 3022 and 3062 (bonus and exploration)')
     ap.add_argument('--perilous-explore',action='store_true',help='Policy adds dodge/jump logit bonus while a perilous attack is observed')
@@ -346,6 +347,9 @@ def main() -> None:
         configure_history(env,args.history_length,args.grab_feature)
         env.deflect_hold=args.deflect_hold
         env.episode = len(tracker.rows)
+        if args.reflexes:
+            from sekirogym.reflexes import attach_to_training_env
+            attach_to_training_env(env, log=run_dir/'reflexes.jsonl')
     except Exception:
         recorder.close()
         raise
@@ -379,7 +383,7 @@ def main() -> None:
         perilous_explore=args.perilous_explore, perilous_counters=args.perilous_counters, batch_size=model.batch_size,
                                                               n_epochs=model.n_epochs), indent=2))
     print(f'[train] PPO target KL: {target_kl}; optimization diagnostics enabled', flush=True)
-    (run_dir/'reward_config.json').write_text(json.dumps(dict(mode=args.reward_mode,perilous_bonus=args.perilous_bonus,perilous_counters=args.perilous_counters,real_life2=args.real_life2,lab_counters=args.lab_counters,
+    (run_dir/'reward_config.json').write_text(json.dumps(dict(mode=args.reward_mode,perilous_bonus=args.perilous_bonus,perilous_counters=args.perilous_counters,real_life2=args.real_life2,lab_counters=args.lab_counters,reflexes=args.reflexes,
         life2_start_fraction=args.life2_start_fraction,posture_damage_weight=6,
         hp_damage_weight=8,hp_loss_weight=4,posture_recovery_penalty=args.reward_mode in ('net-posture','engagement'),
         terminal_hp_before_refill=True,disengagement_weight=.08 if args.reward_mode=='engagement' else .015,
@@ -392,6 +396,7 @@ def main() -> None:
         print('[train] Changed move-ID vocabulary: neutralized incompatible input weights; preserved 48-feature network',flush=True)
     (run_dir/'action_vocabulary.json').write_text(json.dumps(model.sekiro_action_vocab))
     model.sekiro_guard_support=args.guard_support
+    model.sekiro_reflexes=args.reflexes
     model.sekiro_history_length=args.history_length
     model.sekiro_grab_feature=args.grab_feature
     model.sekiro_guard_mode=args.guard_mode
@@ -414,7 +419,7 @@ def main() -> None:
         optimizer_pause=args.optimizer_pause or ('process' if args.guard_support else 'menu'),
         practice_reset_pause=args.optimizer_pause or ('process' if args.guard_support else 'menu'),
         deathblow_assist_in_real_evaluation=args.guard_support,
-        deflect_hold=model.sekiro_deflect_hold,side_dodge=model.sekiro_side_dodge,
+        deflect_hold=model.sekiro_deflect_hold,side_dodge=model.sekiro_side_dodge,reflexes=args.reflexes,
         label='hybrid scripted defense assistance' if args.guard_support else 'learned policy'),indent=2))
     hooks = Hooks(env, tracker, run_dir, time.time() + args.hours * 3600, imitation_data=args.imitation_data,prior_data=args.prior_data)
     try:

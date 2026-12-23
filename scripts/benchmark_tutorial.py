@@ -59,6 +59,10 @@ def main():
                                 reward_mode=args.reward_mode,max_seconds=args.seconds,
                                 on_episode_end=listener.on_end)
         controllers=[(str(p),PPO.load(p,device='cpu')) for p in args.checkpoint]
+        reflexes=None
+        if any(getattr(m,'sekiro_reflexes',False) for _,m in controllers):
+            from sekirogym.reflexes import Reflexes
+            reflexes=Reflexes(env)
         if not args.no_scripted:controllers += [('scripted_guard',None),('scripted_reactive',None)]
         for label,model in controllers:
             from sekirogym.observation_history import configure_history
@@ -94,6 +98,7 @@ def main():
                     env.prev=env._read();obs=env._obs(env.prev)
                     env.ep_start=time.time();env.t_next=time.perf_counter()+env.dt
                 if rec:rec._ensure_alive()
+                if reflexes and getattr(model,'sekiro_reflexes',False):reflexes.enabled.set()
                 min_hp=min_post=1.
                 while True:
                     if time.time()>args.deadline_epoch or env.stop_file.exists():
@@ -109,12 +114,13 @@ def main():
                         min_hp=min(min_hp,boss.hp/boss.hp_max)
                         min_post=min(min_post,boss.posture/boss.posture_max)
                     if term or trunc:break
+                if reflexes:reflexes.enabled.clear()
                 if capture:
                     capture_stop.touch()
                     try:capture.wait(timeout=15)
                     except subprocess.TimeoutExpired:capture.terminate();capture.wait(timeout=5)
                     capture=None
-                row=dict(info,controller=label,benchmark_episode=episode+1,
+                row=dict(info,controller=label,reflexes=bool(getattr(model,'sekiro_reflexes',False)),benchmark_episode=episode+1,
                          deterministic=not args.stochastic,policy_seed=args.seed+episode if args.stochastic else None,
                          peak_hp_damage=1-min_hp,peak_posture_pressure=1-min_post)
                 rows.append(row)

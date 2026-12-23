@@ -20,10 +20,11 @@ mini-boss, built on a game interface reverse-engineered from the game's memory.*
   his first life in 0 of 8 duels.
 - **First real Genichiro deathblow**, verified in video from **1 of 3** frozen-policy evaluation attempts,
   with read-only combat memory and no scripted deathblow assistance. The best policy so far (`v27_final`,
-  trained to deflect Genichiro's perilous thrust at the right moment) landed **4 first deathblows in 30**
-  real fights over three sessions, with 29.5–39.5% mean boss damage
-  ([clip](docs/media/genichiro_v27_deathblow.mp4)). Full two-life victories: **0** so far; the Wolf dies
-  in Genichiro's second life, which opens with a long rage combo.
+  trained to deflect Genichiro's perilous thrust at the right moment) landed **6 first deathblows in 69**
+  real fights on its own ([clip](docs/media/genichiro_v27_deathblow.mp4)). Playing the agent's own
+  lab-measured responses as reflexes (policy + reflexes) raised that to **16 in 71** (23% against 5% on
+  the same day, all video-verified). Full two-life victories: **0** so far; the Wolf dies in Genichiro's
+  second life.
 - **Learns from game memory, not pixels:** HP, posture, distance, and the enemy's **attack ID**, which fires
   a median **729 ms** before a hit lands.
 - **Built from scratch:** pointer chains found by reverse engineering, a virtual Xbox controller (~1 frame
