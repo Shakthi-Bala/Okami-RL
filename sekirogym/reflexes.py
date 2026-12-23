@@ -24,6 +24,9 @@ LAB_REFLEXES = {
     # Added Dec 22 after the first real fights with reflexes (3068 did 7 hits in 10 fights):
     3068: ('hold_guard', 0.),   # 0/9 (dodge_back 6/9)
     3028: ('hold_guard', 0.),   # 0/3 (no input 2/3)
+    # Added Dec 23 from second-life probe trials (70% of episodes started after a real deathblow):
+    3030: ('hold_guard', 0.),            # 0/6 (no input 8/9)
+    41500: ('hold_guard', 0., 2.5),      # second-life rage combo, hits 0.7-2.1 s: 1/9 (no input 4/10)
 }
 # Training-only trials: 3025 deflects at .52 s fail when the Wolf's action reads 790060 at the attack start
 # (7/7 hit in Dec 22 real fights, vs 1/15 from 790040). Rotate candidates there to measure a better response.
@@ -55,7 +58,7 @@ class Reflexes:
     def __init__(self, env, table=None, near=6., window=1.6, log=None, explore=None):
         self.env, self.table = env, dict(LAB_REFLEXES if table is None else table)
         self.explore = dict(explore or {})
-        for kind, _ in list(self.table.values()) + [o for options in self.explore.values() for o in options]:
+        for kind, *_ in list(self.table.values()) + [o for options in self.explore.values() for o in options]:
             if kind not in RESPONSES:
                 raise ValueError(f'unknown response {kind!r}')
         self.near, self.window, self.log = near, window, log
@@ -118,12 +121,13 @@ class Reflexes:
             if aid != previous and aid in self.table and math.hypot(me.x - tg.x, me.z - tg.z) <= self.near:
                 if current:
                     self._finish(current, 'chained')
-                kind, delay = self.table[aid]
+                kind, delay, *rest = self.table[aid]
+                window = rest[0] if rest else self.window   # long combos can hold the response longer
                 player_action = getattr(me, 'action_id', None)
                 options = self.explore.get((aid, player_action))
                 if options:
-                    kind, delay = random.choice(options)   # uniform: the trainer restarts every chunk
-                current = dict(attack=aid, kind=kind, delay=delay, start=now, pressed=None, ended=None,
+                    kind, delay = random.choice(options)[:2]   # uniform: the trainer restarts every chunk
+                current = dict(attack=aid, kind=kind, delay=delay, window=window, start=now, pressed=None, ended=None,
                                hp=me.hp, distance=round(math.hypot(me.x - tg.x, me.z - tg.z), 2),
                                player_action=player_action, player_posture=getattr(me, 'posture', None),
                                explored=bool(options))
@@ -144,7 +148,7 @@ class Reflexes:
                 current['pressed'] = round(t, 3)
             current['hp_after'] = me.hp
             ended = current['ended'] is not None and t - current['ended'] >= .04
-            if ended or t >= self.window:
+            if ended or t >= current['window']:
                 self._finish(current, 'ended' if ended else 'window')
                 current = None
 

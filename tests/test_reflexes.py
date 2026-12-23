@@ -92,6 +92,16 @@ class ReflexTests(unittest.TestCase):
         self.assertEqual(kinds[-1], ('move', (0., 0.)))
         self.assertIn(('release', 'guard'), kinds[kinds.index(('press', 'guard')):])
 
+    def test_per_attack_window_holds_longer(self):
+        env = make_env([(0, 0), (.1, 41500), (3., 0)])
+        reflexes = Reflexes(env, {41500: ('hold_guard', 0., 2.5)}, window=.5)
+        reflexes.enabled.set()
+        time.sleep(1.2)
+        self.assertTrue(env.reflex_active)      # past the default .5 s window, still holding
+        time.sleep(1.6)
+        self.assertFalse(env.reflex_active)
+        reflexes.close()
+
     def test_pause_freezes_reflex_clock(self):
         env = make_env([(0, 0), (.1, 3007), (2., 0)])
         reflexes = Reflexes(env)
