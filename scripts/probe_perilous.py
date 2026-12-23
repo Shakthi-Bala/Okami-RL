@@ -67,6 +67,8 @@ class Prober:
             previous = aid
             if self.player_state is not None and getattr(me, 'action_id', None) != self.player_state:
                 started = False
+            if started and getattr(self.env, 'reflex_active', False):
+                started = False              # a reflex owns the controller
             if started and math.hypot(me.x - tg.x, me.z - tg.z) <= self.near:
                 self._probe(time.perf_counter(), me, tg, aid)
                 previous = aid
@@ -78,6 +80,9 @@ class Prober:
         original = env._apply
         env._apply = lambda a: None          # the env loop keeps stepping but sends no input
         self.busy.set()
+        reflexes = getattr(self, 'reflexes', None)
+        if reflexes:
+            reflexes.enabled.clear()         # no reflex may take the pad during a trial
         samples, pressed, ended, other_since = [], None, None, None
         try:
             pad.release('guard'); pad.move(0., 0.)
@@ -103,6 +108,8 @@ class Prober:
         finally:
             pad.release('guard'); pad.move(0., 0.)
             env._apply = original
+            if reflexes and self.active.is_set():
+                reflexes.enabled.set()
             self.busy.clear()
         hp_drop = next((s[0] for s in samples if s[1] < me0.hp and (ended is None or s[0] <= ended + .15)), None)
         posture_drop = next((s[0] for s in samples if s[2] < me0.posture), None)
@@ -133,6 +140,9 @@ def main():
     ap.add_argument('--driver', choices=('policy', 'guard'), default='policy',
                     help="who plays between probes: the checkpoint, or a Wolf that only holds guard")
     ap.add_argument('--player-state', type=int, help="probe only attacks that start while the Wolf's action reads this ID")
+    ap.add_argument('--life2-start-fraction', type=float, default=0., help='share of episodes that start in the boss second life')
+    ap.add_argument('--real-life2', action='store_true', help='second-life starts begin with a scripted real deathblow')
+    ap.add_argument('--reflexes', action='store_true', help='play the lab reflexes for attacks that are not being probed')
     args = ap.parse_args()
     for c in args.conditions:
         parse_condition(c)
@@ -149,13 +159,20 @@ def main():
     model = PPO.load(args.checkpoint, device='cpu')
     model.set_random_seed(args.seed)
     env = TutorialGenichiroEnv(practice_lives=2, loss_hp_fraction=args.loss_hp_fraction,
-                               reward_mode='engagement', max_seconds=args.seconds)
+                               reward_mode='engagement', max_seconds=args.seconds,
+                               life2_start_fraction=args.life2_start_fraction, real_life2=args.real_life2)
     configure_history(env, int(getattr(model, 'sekiro_history_length', 1)), bool(getattr(model, 'sekiro_grab_feature', False)))
     env.action_vocab = tuple(getattr(model, 'sekiro_action_vocab', GENICHIRO_ACTION_VOCAB))
     env.deflect_hold = bool(getattr(model, 'sekiro_deflect_hold', False))
     env.side_dodge = bool(getattr(model, 'sekiro_side_dodge', False))
     env.backstep_attacks = tuple(getattr(model, 'sekiro_backstep_attacks', ()))
+    reflexes = None
+    if args.reflexes:
+        from sekirogym.reflexes import LAB_REFLEXES, Reflexes
+        table = {a: r for a, r in LAB_REFLEXES.items() if a not in args.attack}
+        reflexes = Reflexes(env, table, log=args.output / 'reflexes.jsonl')
     prober = Prober(env, args.attack, list(args.conditions), trials, window=args.window, player_state=args.player_state)
+    prober.reflexes = reflexes
     target = args.trials_per_condition * len(args.conditions) * len(args.attack)
     episodes = 0
     try:
@@ -166,6 +183,8 @@ def main():
             obs, _ = env.reset()
             episodes += 1
             prober.active.set()
+            if reflexes:
+                reflexes.enabled.set()
             while True:
                 if time.time() > args.deadline_epoch:
                     break
@@ -176,9 +195,13 @@ def main():
             while prober.busy.is_set():
                 time.sleep(.01)
             prober.active.clear()
+            if reflexes:
+                reflexes.enabled.clear()
             print(f'[probe] episode {episodes} {info.get("result")}: {prober.trials}/{target} trials', flush=True)
     finally:
         prober.stop.set()
+        if reflexes:
+            reflexes.close()
         env.close()
         from sekirogym.envs.tutorial_env import restore_checkpoint
         restore_checkpoint()
