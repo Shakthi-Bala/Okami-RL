@@ -88,8 +88,8 @@ evaluation attempts do not establish reliable boss completion. See the
 A separate [full-fight evaluator](scripts/evaluate_tutorial_fight.py) recorded all three real attempts.
 It freezes the policy, stops the training protection thread, switches process memory to read-only
 for combat, and records the entire attempt. Both actual deathblows must be confirmed in footage
-before reporting a full win. Menu failures still require checkpoint replay; improving reset throughput,
-repeating the first-life result, and completing the second life remain open work.
+before reporting a full win. Menu failures still require checkpoint replay. The first-life result has since been repeated
+(below); completing the second life remains open work.
 
 **December 16 follow-up: train and judge the policy you actually optimize.** Fine-tuning the
 October policy degraded it in every session when progress was judged on its greedy (argmax)
@@ -104,10 +104,33 @@ instead gave the first fine-tuned improvement:
 | Fine-tuned further, Dec 17 (+42k steps) | 30 | 26.7% | **3** (video-verified) |
 | Fine-tuned further, Dec 17 (+82k steps) | 10 | 22.1% | 0 |
 
-Small samples: this is a lead, not a solved fight. Neither deathblow has led anywhere in the
-second life yet (at most 15% of its HP), and two-life practice never reached the second life. Short practice checks (two 60 s fights) turned out not to
-predict real-fight results, so policies are compared in real fights only. Every experiment, including those that failed,
-is in the [training log](docs/training_sessions/README.md).
+Small samples: this was a lead, not a solved fight. Short practice checks (two 60 s fights) turned out not to
+predict real-fight results, so policies are compared in real fights only.
+
+**December 19–23 follow-up: the agent's own reflexes.** `v27_final` was fine-tuned to deflect
+Genichiro's perilous thrust (attack 3025) at the right moment. An attack lab then measured, from
+hundreds of practice trials, which fixed response (deflect, guard, jump or dodge, at what delay) avoids
+each of his attacks. Those measured responses are played as **reflexes**: when a listed attack starts
+within 6 m, a 5 ms thread takes the controller, plays the response, and hands control back when the
+attack ends. Results with reflexes are always labelled *policy + reflexes*.
+
+| `v27_final`, real fights, Dec 22 | Fights | Mean boss HP damage | Mean fight length | First deathblows |
+|---|---:|---:|---:|---:|
+| Policy alone | 39 | 29.7% | 32 s | 2 (5%) |
+| Policy + reflexes | 71 | 45.3% | 60 s | **16 (23%)**, all video-verified |
+
+The difference is unlikely to be chance (one-sided Fisher exact p = 0.014). Fine-tuning *with*
+reflexes did not help: v30 won 5 practice fights but landed 0 deathblows in 5 real ones, the fourth
+fine-tune in a row that improved in practice and got worse in real fights.
+
+**The second life is the wall.** In 18 second lives the Wolf started with a median 148 / 320 HP,
+survived a median 14 s, and took at most 35% of Genichiro's second health bar. Most deaths came from
+his grab (4100), his rage combo (41500) and attack 3067. On Dec 23 a second lab started 70% of its
+episodes in the real second life (156 trials): holding guard avoids 3030 (hit 0 / 6, against 8 / 9 with
+no input) and the rage combo (1 / 9, against 4 / 10), and both were added to the reflexes. Nothing tried
+so far avoids the grab. The updated reflexes have not yet been tested in real fights.
+
+Every experiment, including those that failed, is in the [training log](docs/training_sessions/README.md).
 
 ### Learning progression
 
@@ -218,8 +241,8 @@ python -m unittest discover -s tests -v   # offline guard and evaluation checks;
 The full-fight evaluator uses policy actions only by default. Its optional `--deathblow-assist`
 adds a scripted deathblow button press and labels the evaluation as assisted. Reports and complete
 recordings are written under `recordings/genichiro_eval_*`; the pre-fight save is restored between
-attempts and during normal cleanup. Three real attempts have been recorded, with one visually verified
-first deathblow and no full two-life victories.
+attempts and during normal cleanup. Every real fight is recorded this way; each first deathblow
+reported here was checked in the video, and there are no full two-life victories yet.
 
 ```python
 from sekirogym.game import SekiroMemory
@@ -256,7 +279,8 @@ tests/                offline tests (no game needed): rewards, gates, controller
 - [x] Opening Genichiro integration and three recorded real fights with read-only combat memory
 - [x] **First real Genichiro deathblow**, performed by the policy and verified in footage
 - [x] Fine-tuned policy reproduces a real first deathblow (sampled-mode training, Dec 16)
-- [ ] Repeatable first-life deathblows on Genichiro *(in progress)*
+- [x] Repeatable first-life deathblows on Genichiro: **16 in 71** real fights with policy + reflexes (Dec 22)
+- [ ] Survive Genichiro's second life: reflexes for the rage combo and 3030 added (Dec 23); the grab is unsolved *(in progress)*
 - [ ] **Genichiro defeated for real: both deathblows, recorded** *(final goal; the project ends here)*
 
 ## Related work
