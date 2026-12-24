@@ -221,6 +221,8 @@ def main():
     ap.add_argument('--reflexes-for', type=int, action='append', default=[],
                     help='index of a --checkpoint that plays with lab reflexes (sekirogym/reflexes.py); '
                          'reported as policy + reflexes')
+    ap.add_argument('--dec22-reflexes-for', type=int, action='append', default=[],
+                    help='index of a --checkpoint that plays with the Dec 22 reflex table (control arm)')
     ap.add_argument('--deathblow-assist', action='store_true',
                     help='explicitly add a scripted attack when posture breaks; logged as assistance')
     args = ap.parse_args()
@@ -246,9 +248,11 @@ def main():
                         guard_mode=getattr(model,'sekiro_guard_mode','idle'),
                         deathblow_assist=args.deathblow_assist or bool(getattr(model,'sekiro_deathblow_assist',False)))
     # Models trained with reflexes always play with them.
-    args.reflexes_for = sorted(set(args.reflexes_for) | {i for i, m in enumerate(models) if getattr(m, 'sekiro_reflexes', False)})
+    args.reflexes_for = sorted(set(args.reflexes_for) | set(args.dec22_reflexes_for)
+                               | {i for i, m in enumerate(models) if getattr(m, 'sekiro_reflexes', False)})
     for index, metadata in enumerate(policies):
         metadata['reflexes'] = index in args.reflexes_for
+        metadata['reflex_table'] = 'dec22' if index in args.dec22_reflexes_for else 'current' if index in args.reflexes_for else None
     folder = args.output_dir or ROOT/'recordings'/('genichiro_eval_'+dt.datetime.now(dt.timezone.utc).strftime('%Y%m%d_%H%M%S'))
     folder.mkdir(parents=True)
     report = dict(policy=policies[0]['path'], policy_sha256=policies[0]['sha256'],policies=policies,
@@ -266,6 +270,11 @@ def main():
             from sekirogym.reflexes import Reflexes
             reflexes = Reflexes(env)
             report['reflex_table'] = {str(k): v for k, v in reflexes.table.items()}
+        reflexes_dec22 = None
+        if args.dec22_reflexes_for:
+            from sekirogym.reflexes import DEC22_REFLEXES, Reflexes
+            reflexes_dec22 = Reflexes(env, DEC22_REFLEXES)
+            report['dec22_reflex_table'] = {str(k): v for k, v in reflexes_dec22.table.items()}
         for number,policy_index in enumerate(evaluation_order(len(models),args.attempts),1):
             if env.stop_file.exists():
                 break
@@ -282,7 +291,8 @@ def main():
             try:
                 row = fight(env, model, folder/f'attempt_{number:02}', args.fight_seconds, args.deathblow_assist,
                             deterministic=not args.stochastic,
-                            reflexes=reflexes if policy_index in args.reflexes_for else None)
+                            reflexes=(reflexes_dec22 if policy_index in args.dec22_reflexes_for else
+                                      reflexes if policy_index in args.reflexes_for else None))
             except Exception as exc:
                 row = dict(result='evaluation_error', error=f'{type(exc).__name__}: {exc}', verified_full_win=False)
             finally:
@@ -290,7 +300,8 @@ def main():
                 restore_attempt_checkpoint(env, restore_checkpoint)
                 report['checkpoint_restored'] = True
             row.update(policy=policies[policy_index]['path'],policy_sha256=policies[policy_index]['sha256'],
-                       policy_index=policy_index,reflexes=policy_index in args.reflexes_for,deterministic=not args.stochastic,
+                       policy_index=policy_index,reflexes=policy_index in args.reflexes_for,
+                       reflex_table=policies[policy_index]['reflex_table'],deterministic=not args.stochastic,
                        policy_seed=sampling_seed if args.stochastic else None)
             report['attempts'].append(row)
             (folder/'evaluation.json').write_text(json.dumps(report,indent=2))

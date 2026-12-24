@@ -28,6 +28,8 @@ LAB_REFLEXES = {
     3030: ('hold_guard', 0.),            # 0/6 (no input 8/9)
     41500: ('hold_guard', 0., 2.5),      # second-life rage combo, hits 0.7-2.1 s: 1/9 (no input 4/10)
 }
+DEC23_ADDITIONS = (3030, 41500)
+DEC22_REFLEXES = {a: r for a, r in LAB_REFLEXES.items() if a not in DEC23_ADDITIONS}   # control arm
 # Training-only trials: 3025 deflects at .52 s fail when the Wolf's action reads 790060 at the attack start
 # (7/7 hit in Dec 22 real fights, vs 1/15 from 790040). Rotate candidates there to measure a better response.
 EXPLORE_3025 = {(3025, 790060): (('deflect', .52), ('deflect', .40), ('jump', .30), ('dodge_left', .45),
