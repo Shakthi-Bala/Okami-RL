@@ -128,7 +128,22 @@ survived a median 14 s, and took at most 35% of Genichiro's second health bar. M
 his grab (4100), his rage combo (41500) and attack 3067. On Dec 23 a second lab started 70% of its
 episodes in the real second life (156 trials): holding guard avoids 3030 (hit 0 / 6, against 8 / 9 with
 no input) and the rage combo (1 / 9, against 4 / 10), and both were added to the reflexes. Nothing tried
-so far avoids the grab. The updated reflexes have not yet been tested in real fights.
+so far avoids the grab. In real fights (Dec 24) the 3030 reflex backfired (3030 hit through the held
+guard in 6 of 6 fights) and was removed; the rage-combo reflex was kept.
+
+**Why the policy stopped fighting in the second life.** On Dec 24 (123 real fights, 28 video-verified
+first deathblows) the policy chose attack on 36% of its steps in the first life but only 5-8% in the
+second. Its observation includes a life feature that reads "second life"; in training it only saw that
+value in practice second lives, where Genichiro still uses his first-life moves. Keeping the feature at
+"first life" during the real second life (*policy + reflexes + life mask*):
+
+| Second lives, Dec 24 | Count | Attack share | Mean boss damage | Max |
+|---|---:|---:|---:|---:|
+| Life feature normal | 18 | 5-8% | 3% | 10% |
+| Life feature masked | 10 | 17% | **12%** | **35%** |
+
+(one-sided Mann-Whitney p = 0.027 for damage). The Wolf now fights back in the second life but still
+dies in it; no second deathblow yet.
 
 Every experiment, including those that failed, is in the [training log](docs/training_sessions/README.md).
 
@@ -280,7 +295,7 @@ tests/                offline tests (no game needed): rewards, gates, controller
 - [x] **First real Genichiro deathblow**, performed by the policy and verified in footage
 - [x] Fine-tuned policy reproduces a real first deathblow (sampled-mode training, Dec 16)
 - [x] Repeatable first-life deathblows on Genichiro: **16 in 71** real fights with policy + reflexes (Dec 22)
-- [ ] Survive Genichiro's second life: reflexes for the rage combo and 3030 added (Dec 23); the grab is unsolved *(in progress)*
+- [ ] Survive Genichiro's second life: rage-combo reflex (Dec 23) and life-feature mask (Dec 24, second-life damage 3% → 12%); the grab is unsolved *(in progress)*
 - [ ] **Genichiro defeated for real: both deathblows, recorded** *(final goal; the project ends here)*
 
 ## Related work

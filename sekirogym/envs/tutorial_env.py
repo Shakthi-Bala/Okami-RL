@@ -41,6 +41,17 @@ GAME_EXE=_default_game_exe()
 # Known ground point at the encounter entrance, used for safe repositioning.
 PREPARATION_ENTRANCE=(-372.168,-46.284,184.530)
 
+BACKUP_KEEP=20
+
+
+def prune_restore_backups(keep=BACKUP_KEEP):
+    """Keep only the newest automatic pre-restore backups (12 MB each; thousands filled the disk on Dec 24)."""
+    import re,shutil
+    backups=sorted(p for p in (ROOT/'saves').iterdir()
+                   if p.is_dir() and re.fullmatch(r'\d{19}_before_automatic_tutorial_restore',p.name))
+    for old in backups[:-keep]:shutil.rmtree(old,ignore_errors=True)
+
+
 def restore_checkpoint():
     data=CHECKPOINT.read_bytes()
     if hashlib.sha256(data).hexdigest()!=CHECKPOINT_HASH:
@@ -61,6 +72,7 @@ def restore_checkpoint():
         saved=folder/'S0000.sl2'
         saved.write_bytes(current)
         if saved.read_bytes()!=current: raise RuntimeError('Current-save backup failed')
+        prune_restore_backups()
     live_save.write_bytes(data)
     if hashlib.sha256(live_save.read_bytes()).hexdigest()!=CHECKPOINT_HASH:
         raise RuntimeError('Restored-save verification failed')
