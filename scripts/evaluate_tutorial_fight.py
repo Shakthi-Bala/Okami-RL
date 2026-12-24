@@ -70,6 +70,24 @@ def prepare_fight_start(env):
         raise RuntimeError('Full-fight preparation lock did not survive pause')
 
 
+def prune_video(attempt, deathblow_ids=(12000, 41500)):
+    """Delete attempt/fight.mp4 unless states.jsonl shows a deathblow; returns whether the video is kept."""
+    video, states = attempt/'fight.mp4', attempt/'states.jsonl'
+    if not video.exists():
+        return False
+    if not states.exists():
+        return True
+    for line in states.read_text().splitlines():
+        try:
+            boss = json.loads(line).get('boss')
+        except ValueError:
+            continue
+        if boss and boss.get('action_id') is not None and boss['action_id'] % 100_000_000 in deathblow_ids:
+            return True
+    video.unlink()
+    return False
+
+
 def fight(env, model, folder, seconds, assisted, deterministic=True, reflexes=None):
     from sekirogym.game import SekiroMemory
     from sekirogym.envs.soldier_env import _Track
@@ -223,6 +241,8 @@ def main():
                          'reported as policy + reflexes')
     ap.add_argument('--dec22-reflexes-for', type=int, action='append', default=[],
                     help='index of a --checkpoint that plays with the Dec 22 reflex table (control arm)')
+    ap.add_argument('--prune-videos', action='store_true',
+                    help='delete a fight video (~250 MB) when its telemetry shows no deathblow animation')
     ap.add_argument('--deathblow-assist', action='store_true',
                     help='explicitly add a scripted attack when posture breaks; logged as assistance')
     args = ap.parse_args()
@@ -303,6 +323,8 @@ def main():
                        policy_index=policy_index,reflexes=policy_index in args.reflexes_for,
                        reflex_table=policies[policy_index]['reflex_table'],deterministic=not args.stochastic,
                        policy_seed=sampling_seed if args.stochastic else None)
+            if args.prune_videos:
+                row['video_kept'] = prune_video(folder/f'attempt_{number:02}')
             report['attempts'].append(row)
             (folder/'evaluation.json').write_text(json.dumps(report,indent=2))
             print(f'[eval] attempt {number}: {row["result"]}; {folder}',flush=True)
