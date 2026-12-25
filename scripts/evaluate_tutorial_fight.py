@@ -332,9 +332,11 @@ def main():
                        reflex_table=policies[policy_index]['reflex_table'],mask_life=policy_index in args.mask_life_for,
                        deterministic=not args.stochastic,
                        policy_seed=sampling_seed if args.stochastic else None)
+            row['possible_full_win'] = bool((row.get('evidence') or {}).get('final_depleted_at'))
             if args.prune_videos:
                 row['video_kept'] = prune_video(folder/f'attempt_{number:02}')
             report['attempts'].append(row)
+            report['possible_full_wins'] = sum(r.get('possible_full_win', False) for r in report['attempts'])
             (folder/'evaluation.json').write_text(json.dumps(report,indent=2))
             print(f'[eval] attempt {number}: {row["result"]}; {folder}',flush=True)
             if row['result'] in ('evaluation_error','stopped'):

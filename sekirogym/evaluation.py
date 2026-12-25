@@ -8,6 +8,8 @@ class TwoLifeEvidence:
     first_depleted_at: float | None = None
     first_transition_at: float | None = None
     final_zero_at: float | None = None
+    # The real final deathblow leaves the boss at 1 HP, not 0; flag it for review.
+    final_depleted_at: float | None = None
 
     def observe(self, boss, now):
         if boss is None:
@@ -22,7 +24,10 @@ class TwoLifeEvidence:
                   and boss.posture >= .5*boss.posture_max):
                 self.phase = 2
                 self.first_transition_at = now
-        elif boss.hp == 0:
+            return
+        if boss.hp <= 1 and self.final_depleted_at is None:
+            self.final_depleted_at = now
+        if boss.hp == 0:
             if self.final_zero_at is None:
                 self.final_zero_at = now
         else:
