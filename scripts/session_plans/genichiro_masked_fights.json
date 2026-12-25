@@ -1,0 +1,20 @@
+{
+  "deadline": "14:50",
+  "stall_minutes": 20,
+  "max_run_minutes": 120,
+  "min_free_gb": 10,
+  "steps": [
+    {
+      "name": "fights",
+      "repeat": true,
+      "cmd": ["python", "-u", "scripts/evaluate_tutorial_fight.py",
+              "--checkpoint", "runs/genichiro_20261219/v27_final.zip",
+              "--checkpoint", "runs/genichiro_20261219/v27_final.zip",
+              "--checkpoint", "runs/genichiro_20261219/v27_final.zip",
+              "--reflexes-for", "0", "--reflexes-for", "1", "--reflexes-for", "2",
+              "--mask-life-for", "0", "--mask-life-for", "1", "--mask-life-for", "2",
+              "--attempts", "5", "--fight-seconds", "240", "--stochastic", "--prune-videos",
+              "--seed", "{seed}", "--deadline-epoch", "{until_epoch}", "--output-dir", "{dir}/fights_{n}"]
+    }
+  ]
+}
