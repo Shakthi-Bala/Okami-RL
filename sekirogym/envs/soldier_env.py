@@ -451,7 +451,8 @@ class SoldierEnv(gym.Env):
         if me and tg:
             v += [me.hp / me.hp_max, me.posture / me.posture_max, tg.hp / tg.hp_max, tg.posture / tg.posture_max]
             v += [min(_dist(me, tg), 10.0) / 10.0, float(np.clip((tg.y - me.y) / 5.0, -1, 1)), float(tg.attacking)]
-            v += [min(self.t_track.update(tg.action_id, now), 2.0) / 2.0, (self.life - 1) / max(1, self.lives - 1)]
+            life = 1 if getattr(self, 'mask_life', False) else self.life   # mask_life: policy always sees life 1
+            v += [min(self.t_track.update(tg.action_id, now), 2.0) / 2.0, (life - 1) / max(1, self.lives - 1)]
             vocab=self.action_vocab
             onehot = [0.0] * (len(vocab) + 2)
             aid = tg.action_id % 100_000_000 if tg.action_id >= 0 else tg.action_id

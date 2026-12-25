@@ -52,3 +52,17 @@ class BackupPruningTests(unittest.TestCase):
 
 if __name__ == '__main__':
     unittest.main()
+
+
+class LifeMaskTests(unittest.TestCase):
+    def test_mask_life_keeps_life_feature_at_first_life(self):
+        from types import SimpleNamespace
+        from sekirogym.envs.soldier_env import SoldierEnv, GENICHIRO_ACTION_VOCAB, _Track
+        chr_ = lambda: SimpleNamespace(hp=100, hp_max=320, posture=50, posture_max=120, x=0., y=0., z=0.,
+                                       attacking=False, action_id=21000)
+        env = SimpleNamespace(life=2, lives=2, t_track=_Track(), o_track=_Track(), last_action=0,
+                              action_vocab=GENICHIRO_ACTION_VOCAB)
+        cur = (chr_(), chr_(), True, [])
+        self.assertEqual(SoldierEnv._obs(env, cur, now=0.)[8], 1.)
+        env.mask_life = True
+        self.assertEqual(SoldierEnv._obs(env, cur, now=0.)[8], 0.)
