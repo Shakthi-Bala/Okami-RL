@@ -33,6 +33,16 @@ DEC23_ADDITIONS = (41500,)
 DEC22_REFLEXES = {a: r for a, r in LAB_REFLEXES.items() if a not in DEC23_ADDITIONS}   # control arm
 DEC24_REFLEXES = dict(LAB_REFLEXES)        # the table used in the Dec 24 real fights
 TABLES = {'dec22': DEC22_REFLEXES, 'dec24': DEC24_REFLEXES}   # 'current' = LAB_REFLEXES, resolved at use
+# Added Dec 25 from probe trials in the real second life with the life mask on (lab_1, 154 trials):
+# jump at .40 s was hit 0/19 across these five attacks, against 13/22 with no input.
+DEC25_ADDITIONS = {
+    3067: ('jump', .40),   # 0/8 (no input 5/9)
+    3020: ('jump', .40),   # 0/3 (no input 3/4)
+    3062: ('jump', .40),   # 0/3 (no input 2/3)
+    3016: ('jump', .40),   # 0/3 (no input 1/3)
+    4100: ('jump', .40),   # grab: 0/2 (no input 2/3)
+}
+LAB_REFLEXES.update(DEC25_ADDITIONS)
 # Training-only trials: 3025 deflects at .52 s fail when the Wolf's action reads 790060 at the attack start
 # (7/7 hit in Dec 22 real fights, vs 1/15 from 790040). Rotate candidates there to measure a better response.
 EXPLORE_3025 = {(3025, 790060): (('deflect', .52), ('deflect', .40), ('jump', .30), ('dodge_left', .45),
