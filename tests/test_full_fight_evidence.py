@@ -94,6 +94,17 @@ class EvidenceTests(unittest.TestCase):
         self.assertFalse(e.victory_candidate(10.1))
         self.assertTrue(e.victory_candidate(10.6))
 
+    def test_second_life_depletion_to_one_hp_is_flagged(self):
+        e=TwoLifeEvidence()
+        e.observe(boss(hp=1,posture=0),62)
+        self.assertIsNone(e.final_depleted_at)
+        e.observe(boss(),66)
+        e.observe(boss(hp=698,posture=0),167)
+        self.assertIsNone(e.final_depleted_at)
+        e.observe(boss(hp=1,posture=0),168)
+        self.assertEqual(e.final_depleted_at,168)
+        self.assertFalse(e.victory_candidate(200))
+
     def test_recovered_hp_cancels_final_candidate(self):
         e=TwoLifeEvidence(phase=2)
         e.observe(boss(hp=0,posture=0),10)

@@ -66,7 +66,7 @@ class ReflexTests(unittest.TestCase):
         env = make_env([(0, 0), (.1, 3007), (.9, 0)], distance=9.)
         reflexes, active = self.run_reflexes(env, 1.)
         self.assertFalse(any(active))
-        env = make_env([(0, 0), (.1, 3016), (.9, 0)])
+        env = make_env([(0, 0), (.1, 3005), (.9, 0)])
         reflexes, active = self.run_reflexes(env, 1.)
         self.assertFalse(any(active))
         self.assertEqual(reflexes.fired, 0)

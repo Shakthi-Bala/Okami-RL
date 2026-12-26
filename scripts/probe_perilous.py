@@ -142,6 +142,7 @@ def main():
     ap.add_argument('--player-state', type=int, help="probe only attacks that start while the Wolf's action reads this ID")
     ap.add_argument('--life2-start-fraction', type=float, default=0., help='share of episodes that start in the boss second life')
     ap.add_argument('--real-life2', action='store_true', help='second-life starts begin with a scripted real deathblow')
+    ap.add_argument('--mask-life', action='store_true', help="the policy's life feature always reads the first life")
     ap.add_argument('--reflexes', action='store_true', help='play the lab reflexes for attacks that are not being probed')
     args = ap.parse_args()
     for c in args.conditions:
@@ -166,6 +167,7 @@ def main():
     env.deflect_hold = bool(getattr(model, 'sekiro_deflect_hold', False))
     env.side_dodge = bool(getattr(model, 'sekiro_side_dodge', False))
     env.backstep_attacks = tuple(getattr(model, 'sekiro_backstep_attacks', ()))
+    env.mask_life = args.mask_life
     reflexes = None
     if args.reflexes:
         from sekirogym.reflexes import LAB_REFLEXES, Reflexes

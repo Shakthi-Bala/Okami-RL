@@ -240,6 +240,8 @@ def main():
     ap.add_argument('--reflexes-for', type=int, action='append', default=[],
                     help='index of a --checkpoint that plays with lab reflexes (sekirogym/reflexes.py); '
                          'reported as policy + reflexes')
+    ap.add_argument('--reflex-table', action='append', default=[], metavar='INDEX=NAME',
+                    help="checkpoint INDEX plays with reflex table NAME (dec22, dec24 or current); implies reflexes")
     ap.add_argument('--dec22-reflexes-for', type=int, action='append', default=[],
                     help='index of a --checkpoint that plays with the Dec 22 reflex table (control arm)')
     ap.add_argument('--mask-life-for', type=int, action='append', default=[],
@@ -271,11 +273,17 @@ def main():
                         guard_mode=getattr(model,'sekiro_guard_mode','idle'),
                         deathblow_assist=args.deathblow_assist or bool(getattr(model,'sekiro_deathblow_assist',False)))
     # Models trained with reflexes always play with them.
-    args.reflexes_for = sorted(set(args.reflexes_for) | set(args.dec22_reflexes_for)
+    table_for = {i: 'dec22' for i in args.dec22_reflexes_for}
+    for item in args.reflex_table:
+        index, _, name = item.partition('=')
+        table_for[int(index)] = name
+    args.reflexes_for = sorted(set(args.reflexes_for) | set(table_for)
                                | {i for i, m in enumerate(models) if getattr(m, 'sekiro_reflexes', False)})
+    for index in args.reflexes_for:
+        table_for.setdefault(index, 'current')
     for index, metadata in enumerate(policies):
         metadata['reflexes'] = index in args.reflexes_for
-        metadata['reflex_table'] = 'dec22' if index in args.dec22_reflexes_for else 'current' if index in args.reflexes_for else None
+        metadata['reflex_table'] = table_for.get(index)
     folder = args.output_dir or ROOT/'recordings'/('genichiro_eval_'+dt.datetime.now(dt.timezone.utc).strftime('%Y%m%d_%H%M%S'))
     folder.mkdir(parents=True)
     report = dict(policy=policies[0]['path'], policy_sha256=policies[0]['sha256'],policies=policies,
@@ -288,16 +296,13 @@ def main():
     try:
         env = TutorialGenichiroEnv()
         env.stop_file = folder/'STOP'
-        reflexes = None
-        if args.reflexes_for:
-            from sekirogym.reflexes import Reflexes
-            reflexes = Reflexes(env)
-            report['reflex_table'] = {str(k): v for k, v in reflexes.table.items()}
-        reflexes_dec22 = None
-        if args.dec22_reflexes_for:
-            from sekirogym.reflexes import DEC22_REFLEXES, Reflexes
-            reflexes_dec22 = Reflexes(env, DEC22_REFLEXES)
-            report['dec22_reflex_table'] = {str(k): v for k, v in reflexes_dec22.table.items()}
+        reflex_sets = {}
+        if table_for:
+            from sekirogym.reflexes import LAB_REFLEXES, TABLES, Reflexes
+            for name in sorted(set(table_for.values())):
+                table = LAB_REFLEXES if name == 'current' else TABLES[name]
+                reflex_sets[name] = Reflexes(env, table)
+            report['reflex_tables'] = {name: {str(k): v for k, v in r.table.items()} for name, r in reflex_sets.items()}
         for number,policy_index in enumerate(evaluation_order(len(models),args.attempts),1):
             if env.stop_file.exists():
                 break
@@ -314,8 +319,7 @@ def main():
             try:
                 row = fight(env, model, folder/f'attempt_{number:02}', args.fight_seconds, args.deathblow_assist,
                             deterministic=not args.stochastic,
-                            reflexes=(reflexes_dec22 if policy_index in args.dec22_reflexes_for else
-                                      reflexes if policy_index in args.reflexes_for else None),
+                            reflexes=reflex_sets.get(table_for.get(policy_index)),
                             mask_life=policy_index in args.mask_life_for)
             except Exception as exc:
                 row = dict(result='evaluation_error', error=f'{type(exc).__name__}: {exc}', verified_full_win=False)
@@ -328,9 +332,11 @@ def main():
                        reflex_table=policies[policy_index]['reflex_table'],mask_life=policy_index in args.mask_life_for,
                        deterministic=not args.stochastic,
                        policy_seed=sampling_seed if args.stochastic else None)
+            row['possible_full_win'] = bool((row.get('evidence') or {}).get('final_depleted_at'))
             if args.prune_videos:
                 row['video_kept'] = prune_video(folder/f'attempt_{number:02}')
             report['attempts'].append(row)
+            report['possible_full_wins'] = sum(r.get('possible_full_win', False) for r in report['attempts'])
             (folder/'evaluation.json').write_text(json.dumps(report,indent=2))
             print(f'[eval] attempt {number}: {row["result"]}; {folder}',flush=True)
             if row['result'] in ('evaluation_error','stopped'):
