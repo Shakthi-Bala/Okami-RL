@@ -1,21 +1,24 @@
 # SekiroGym
 
-**Reinforcement learning for *Sekiro: Shadows Die Twice*: a PPO agent that learned to beat a two-life
-mini-boss, built on a game interface reverse-engineered from the game's memory.**
+**Reinforcement learning for *Sekiro: Shadows Die Twice*: a PPO agent that beat a two-life mini-boss and
+then Genichiro Ashina, built on a game interface reverse-engineered from the game's memory.**
 
 > **Status: final goal reached.** On Dec 25, 2026 the agent defeated Genichiro Ashina for real, taking
 > both of his lives (policy + reflexes + life mask, 1 win in 212 real fights, verified in video). See
 > [the win](#genichiro-ashina-defeated) below.
 
 <p align="center">
-  <img src="docs/media/yamauchi_defeat.gif" width="560" alt="Trained PPO agent defeating Leader Yamauchi: first deathblow, his second life rising, second deathblow">
+  <img src="docs/media/genichiro_full_win.gif" width="560" alt="Genichiro's second-life posture breaks and the agent performs the final deathblow">
   <br>
-  <sub><b>The trained agent defeating Leader Yamauchi for real</b>: posture break → deathblow → his second life → second deathblow.<br>
-  First attempt, 15.7 s. Full video: <a href="docs/media/yamauchi_defeat.mp4">yamauchi_defeat.mp4</a></sub>
+  <sub><b>The agent defeating Genichiro Ashina for real</b>: his second-life posture breaks and the agent takes the final deathblow.<br>
+  Policy + reflexes + life mask, December 25, 2026. Clip: <a href="docs/media/genichiro_full_win.mp4">genichiro_full_win.mp4</a> (40 s, silent)</sub>
 </p>
 
 ### Highlights
 
+- **Genichiro defeated, both lives** (Dec 25): second-life posture break and final deathblow by the
+  frozen policy + reflexes + life mask, in **1 of 212** real fights, verified in video. Rare, not yet
+  repeatable.
 - **30 / 30 wins** in frozen-policy evaluation against the mini-boss Leader Yamauchi, through **both of his
   lives**. Training full-win rate went **12% → 96%** in ~6 h of real-time play. A random agent broke
   his first life in 0 of 8 duels.
@@ -25,8 +28,6 @@ mini-boss, built on a game interface reverse-engineered from the game's memory.*
   real fights on its own ([clip](docs/media/genichiro_v27_deathblow.mp4)). Playing the agent's own
   lab-measured responses as reflexes (policy + reflexes) raised that to **16 in 71** (23% against 5% on
   the same day, all video-verified).
-- **Genichiro defeated, both lives** (Dec 25): second-life posture break and final deathblow by the
-  frozen policy + reflexes + life mask, in **1 of 212** real fights. Rare, not yet repeatable.
 - **Learns from game memory, not pixels:** HP, posture, distance, and the enemy's **attack ID**, which fires
   a median **729 ms** before a hit lands.
 - **Built from scratch:** pointer chains found by reverse engineering, a virtual Xbox controller (~1 frame
@@ -44,10 +45,17 @@ gamepad · dxcam · NumPy · OpenCV
 
 | | Result |
 |---|---|
-| **Real defeat** (no memory writes during the fight) | Killed on the **first attempt in 15.7 s**: two real deathblows, recorded above |
+| **Real defeat** (no memory writes during the fight) | Killed on the **first attempt in 15.7 s**: two real deathblows, recorded below |
 | **Frozen-policy evaluation** (30 duels, deterministic) | **30 / 30 full wins**, 2.00 / 2 lives taken, median **22 s**, 0 losses |
 | **Training** (751 episodes, 179k steps, ~6 h) | full-win rate **12% → 96%** (rolling 50), lives taken 0.5 → 1.94 |
 | **Random agent** | 0 / 8 duels reached even the first posture break |
+
+<p align="center">
+  <img src="docs/media/yamauchi_defeat.gif" width="560" alt="Trained PPO agent defeating Leader Yamauchi: first deathblow, his second life rising, second deathblow">
+  <br>
+  <sub><b>The trained agent defeating Leader Yamauchi for real</b>: posture break → deathblow → his second life → second deathblow.<br>
+  First attempt, 15.7 s. Full video: <a href="docs/media/yamauchi_defeat.mp4">yamauchi_defeat.mp4</a></sub>
+</p>
 
 <p align="center">
   <img src="docs/media/two_life_training.png" width="820" alt="Training curves for the two-life fight: full-win rate rising from about 12 percent to 96 percent, lives taken per duel rising from 0.5 to 1.94">
@@ -62,13 +70,9 @@ posture is broken, because training never let the agent take a deathblow.
 
 ### Genichiro Ashina: defeated
 
-<p align="center">
-  <img src="docs/media/genichiro_full_win.gif" width="480" alt="Genichiro's second-life posture breaks and the agent performs the final deathblow">
-  <br>
-  <sub><b>Genichiro defeated for real</b>, December 25, 2026: his second-life posture breaks at 167 s and the
-  agent performs the final deathblow; the defeat cutscene follows.<br>
-  Policy + reflexes + life mask, stochastic, no human input. <a href="docs/media/genichiro_full_win.mp4">Watch the 40-second clip</a> (silent).</sub>
-</p>
+The win shown at the top: his second-life posture breaks at 167 s, the agent performs the final
+deathblow, and the defeat cutscene follows. Stochastic frozen policy, no human input, no scripted
+deathblow assistance.
 
 | `v27_final` + reflexes + life mask, real fights, Dec 25 | Result |
 |---|---|
@@ -148,7 +152,7 @@ survived a median 14 s, and took at most 35% of Genichiro's second health bar. M
 his grab (4100), his rage combo (41500) and attack 3067. On Dec 23 a second lab started 70% of its
 episodes in the real second life (156 trials): holding guard avoids 3030 (hit 0 / 6, against 8 / 9 with
 no input) and the rage combo (1 / 9, against 4 / 10), and both were added to the reflexes. Nothing tried
-so far avoids the grab. In real fights (Dec 24) the 3030 reflex backfired (3030 hit through the held
+that day avoided the grab. In real fights (Dec 24) the 3030 reflex backfired (3030 hit through the held
 guard in 6 of 6 fights) and was removed; the rage-combo reflex was kept.
 
 **Why the policy stopped fighting in the second life.** On Dec 24 (123 real fights, 28 video-verified
@@ -247,7 +251,9 @@ Full details in [docs/memory_map.md](docs/memory_map.md).
   only pick the boss.
 - **Unattended overnight runs:** screen capture runs in its own process, because native crashes on
   display-mode changes were killing training. Training runs under an auto-restart supervisor that
-  resumes from checkpoints, and win GIFs and progress charts post to Discord.
+  resumes from checkpoints, and win GIFs and progress charts post to Discord. Real-fight sessions run
+  under a [session watchdog](scripts/session_watchdog.py) that kills stalled batches, restores the
+  save, stops on low disk, and keeps going until a deadline (the Genichiro win came from one of these).
 - **Windows focus:** a minimized game silently ignores the controller, and a missing Xbox Game Bar
   protocol handler stole focus on every controller connect. Fixed with a no-op handler.
 
@@ -282,8 +288,20 @@ python -m unittest discover -s tests -v   # offline guard and evaluation checks;
 The full-fight evaluator uses policy actions only by default. Its optional `--deathblow-assist`
 adds a scripted deathblow button press and labels the evaluation as assisted. Reports and complete
 recordings are written under `recordings/genichiro_eval_*`; the pre-fight save is restored between
-attempts and during normal cleanup. Every real fight is recorded this way; each first deathblow
-reported here was checked in the video, and there are no full two-life victories yet.
+attempts and during normal cleanup. Every real fight is recorded this way, and each deathblow
+reported here was checked in the video.
+
+The winning setup (`v27_final` + reflexes + life mask, sampled actions) as an unattended session:
+
+```bash
+# edit "deadline" in the plan first; it restarts stalled batches, restores the save, and posts Discord alerts
+python scripts/session_watchdog.py scripts/session_plans/genichiro_masked_fights.json --dir runs/my_session
+# end early: create runs/my_session/STOP
+```
+
+One batch by hand: `scripts/evaluate_tutorial_fight.py --checkpoint <policy.zip> --reflexes-for 0
+--mask-life-for 0 --stochastic --attempts 5 --fight-seconds 240`. Attempts where Genichiro drops to
+1 HP in his second life are flagged `possible_full_win` for video review.
 
 ```python
 from sekirogym.game import SekiroMemory
@@ -302,9 +320,11 @@ sekirogym/
   envs/soldier_env.py Gymnasium duel env (soldiers / heavy / Yamauchi presets), instant memory resets
   envs/tutorial_env.py opening Genichiro practice, preparation protection, verified save recovery
   evaluation.py      conservative life-transition evidence; full wins require footage review
+  reflexes.py         lab-measured responses to Genichiro's attacks, played by a 5 ms thread
   capture/recorder.py rolling screen recorder in its own process; saves win GIFs
   utils/discord.py    progress notifications (charts, GIFs) to a webhook
-scripts/              training, evaluation, real-fight + video, arena-start finder, readouts, recorders
+scripts/              training, evaluation, real-fight + video, attack lab (probe_perilous.py),
+                      session watchdog, arena-start finder, readouts, recorders
 docs/                 memory map, input setup, pinned game version
 docs/training_sessions/  experiment log: plans and verdicts for every Genichiro session
 tests/                offline tests (no game needed): rewards, gates, controller, evaluation

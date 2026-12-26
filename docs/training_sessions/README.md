@@ -5,8 +5,8 @@ start note (the hypothesis and settings, written before the result was known) an
 (measured outcome, including failures). Machine-written status reports from the training
 supervisor are kept separately in [`reports/`](reports/).
 
-Genichiro has **two lives**: a full win needs two deathblows. Every success below is a first-life
-deathblow; there is no full two-life victory yet.
+Genichiro has **two lives**: a full win needs two deathblows. Every success before Dec 25 is a
+first-life deathblow. The first full two-life victory came on Dec 25 (last row).
 
 | Date | Experiment | Outcome |
 |------|-----------|---------|
