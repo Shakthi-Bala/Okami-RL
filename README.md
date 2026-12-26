@@ -1,11 +1,14 @@
 # SekiroGym
 
+[![tests](https://github.com/Shakthi-Bala/Okami-RL/actions/workflows/tests.yml/badge.svg)](https://github.com/Shakthi-Bala/Okami-RL/actions/workflows/tests.yml)
+[![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
+
 **Reinforcement learning for *Sekiro: Shadows Die Twice*: a PPO agent that beat a two-life mini-boss and
 then Genichiro Ashina, built on a game interface reverse-engineered from the game's memory.**
 
 > **Status: final goal reached.** On Dec 25, 2026 the agent defeated Genichiro Ashina for real, taking
-> both of his lives (policy + reflexes + life mask, 1 win in 212 real fights, verified in video). See
-> [the win](#genichiro-ashina-defeated) below.
+> both of his lives (policy + reflexes + life mask, 1 win in 212 real fights, verified in video).
+> **Read the story:** [Teaching a reinforcement-learning agent to beat Genichiro](docs/writeup.md).
 
 <p align="center">
   <img src="docs/media/genichiro_full_win.gif" width="560" alt="Genichiro's second-life posture breaks and the agent performs the final deathblow">
@@ -22,12 +25,10 @@ then Genichiro Ashina, built on a game interface reverse-engineered from the gam
 - **30 / 30 wins** in frozen-policy evaluation against the mini-boss Leader Yamauchi, through **both of his
   lives**. Training full-win rate went **12% → 96%** in ~6 h of real-time play. A random agent broke
   his first life in 0 of 8 duels.
-- **First real Genichiro deathblow**, verified in video from **1 of 3** frozen-policy evaluation attempts,
-  with read-only combat memory and no scripted deathblow assistance. The best policy so far (`v27_final`,
-  trained to deflect Genichiro's perilous thrust at the right moment) landed **6 first deathblows in 69**
-  real fights on its own ([clip](docs/media/genichiro_v27_deathblow.mp4)). Playing the agent's own
-  lab-measured responses as reflexes (policy + reflexes) raised that to **16 in 71** (23% against 5% on
-  the same day, all video-verified).
+- **Found and fixed the practice-to-real gap with measurements, not guesses:** the agent's own
+  lab-measured responses played as reflexes took real first deathblows from **5% to 23%**, and masking one
+  misleading observation feature took second-life boss damage from **3% to 12%**. Every claim is checked
+  against recorded video.
 - **Learns from game memory, not pixels:** HP, posture, distance, and the enemy's **attack ID**, which fires
   a median **729 ms** before a hit lands.
 - **Built from scratch:** pointer chains found by reverse engineering, a virtual Xbox controller (~1 frame
@@ -40,6 +41,35 @@ gamepad · dxcam · NumPy · OpenCV
 ---
 
 ## Results
+
+### Genichiro Ashina: defeated
+
+The win shown at the top: his second-life posture breaks at 167 s, the agent performs the final
+deathblow, and the defeat cutscene follows. Stochastic frozen policy, no human input, no scripted
+deathblow assistance.
+
+| `v27_final` + reflexes + life mask, real fights, Dec 25 | Result |
+|---|---|
+| Full two-life wins | **1 / 212** (`fights_10#5`), video-verified |
+| First deathblows | 39 / 212 (18%) |
+| Winning fight | first deathblow at 62 s; second life 100 s, boss HP 1598 → 698, then posture break → final deathblow; Wolf alive at 96 / 320 HP |
+
+Full write-up of the winning session: [Dec 25 session log](docs/training_sessions/20261225_genichiro_defeated.md).
+
+### How it got there
+
+| Step | What changed | Real-fight result |
+|---|---|---|
+| Oct 24 | PPO warm-started from the Yamauchi policy | first real deathblow, 1 / 3 fights |
+| Dec 16–17 | Train and judge the *sampled* policy, not argmax (a KL of 0.008 flipped 11% of greedy actions) | 3 deathblows in 30 fights |
+| Dec 19 | Fine-tune to deflect the perilous thrust (`v27_final`) | 6 deathblows in 69 fights (policy alone, Dec 19–22; [clip](docs/media/genichiro_v27_deathblow.mp4)) |
+| Dec 22 | **Reflexes**: the agent's lab-measured response to each attack, played by a 5 ms thread | 16 / 71 (23%) vs 2 / 39 without (p = 0.014) |
+| Dec 24 | **Life mask**: the policy barely attacked in the second life because one observation feature read "second life"; masking it | second-life attack share 5–8% → 17%, damage 3% → 12% (p = 0.027) |
+| Dec 25 | Jump reflexes against the second-life killers (lab: hit 0 / 19 vs 13 / 22) | **first full two-life win**, 1 / 212 |
+
+Four fine-tunes in a row improved in practice and got worse in real fights, so every policy is judged
+in real, recorded fights. Details and numbers: [How the agent got to the win](docs/genichiro_story.md).
+Every experiment, including those that failed, is in the [training log](docs/training_sessions/README.md).
 
 ### Leader Yamauchi: full two-life fight
 
@@ -67,115 +97,6 @@ deathblow kills a mini-boss **permanently in the save file**, so during training
 with a 4 s grace period (his real recovery time). Breaking life 2 is the win (+5). For the **real defeat**,
 the frozen policy fought with no emulation. One scripted rule was added, pressing attack while his
 posture is broken, because training never let the agent take a deathblow.
-
-### Genichiro Ashina: defeated
-
-The win shown at the top: his second-life posture breaks at 167 s, the agent performs the final
-deathblow, and the defeat cutscene follows. Stochastic frozen policy, no human input, no scripted
-deathblow assistance.
-
-| `v27_final` + reflexes + life mask, real fights, Dec 25 | Result |
-|---|---|
-| Full two-life wins | **1 / 212** (`fights_10#5`), video-verified |
-| First deathblows | 39 / 212 (18%) |
-| Winning fight | first deathblow at 62 s; second life 100 s, boss HP 1598 → 698, then posture break → final deathblow; Wolf alive at 96 / 320 HP |
-
-The road there is below and in the [Dec 25 session log](docs/training_sessions/20261225_genichiro_defeated.md).
-
-### Genichiro Ashina: first real deathblow
-
-The transfer target is the **opening Ashina Reservoir encounter**, before the prosthetic arm.
-The Yamauchi policy was used to initialize a new PPO run against Genichiro, using the same
-48 memory features and 10 controller actions.
-
-<p align="center">
-  <img src="docs/media/genichiro_first_deathblow.gif" width="560" alt="Frozen PPO policy performing a real first deathblow on opening Genichiro; one boss life marker disappears, with one life remaining">
-  <br>
-  <sub><b>First real deathblow against Genichiro</b>, recorded October 24, 2026, in evaluation attempt 2 of 3.<br>
-  One boss life taken; the agent later lost the fight. <a href="docs/media/genichiro_first_deathblow.mp4">Watch the 14-second clip</a> (silent).</sub>
-</p>
-
-| Measure | Recorded result |
-|---|---|
-| Real first-life deathblow, frozen policy | **1 / 3 attempts**, visually verified; no scripted deathblow assistance |
-| Full two-life victories | **0 / 3 attempts** |
-| October 24 training run | **54,899 collected policy steps**, **286 completed practice episodes** |
-| First-life breaks in early-stop practice | **0 / 286 episodes** |
-| Mean boss HP damage, first / last 50 practice episodes | **11.49% / 13.72%** |
-
-Practice stops at **35% player HP**; the real evaluation continues below that cutoff. The verified
-deathblow occurred with **32 / 320 HP (10%)** remaining, explaining why the real fight reached a
-milestone absent from early-stop practice. The damage trend suggests partial improvement; three
-evaluation attempts do not establish reliable boss completion. See the
-[reviewed results and limitations](docs/training_sessions/20261024_genichiro_verdict.md).
-
-A separate [full-fight evaluator](scripts/evaluate_tutorial_fight.py) recorded all three real attempts.
-It freezes the policy, stops the training protection thread, switches process memory to read-only
-for combat, and records the entire attempt. Both actual deathblows must be confirmed in footage
-before reporting a full win. Menu failures still require checkpoint replay. The first-life result has since been repeated
-(below), and on Dec 25 the second life was completed too.
-
-**December 16 follow-up: train and judge the policy you actually optimize.** Fine-tuning the
-October policy degraded it in every session when progress was judged on its greedy (argmax)
-actions. The policy sits near ties between actions: a fine-tune with a KL of only 0.008 from the
-original flipped **11%** of its greedy choices. Training and evaluating the *sampled* policy
-instead gave the first fine-tuned improvement:
-
-| Policy (real fights, sampled actions, no assistance) | Fights | Mean boss HP damage | First deathblows |
-|---|---:|---:|---:|
-| October policy | 3 | 11.7% | 0 |
-| Fine-tuned in sampled mode (+55k steps) | 26 | 27.3% | **1** (video-verified) |
-| Fine-tuned further, Dec 17 (+42k steps) | 30 | 26.7% | **3** (video-verified) |
-| Fine-tuned further, Dec 17 (+82k steps) | 10 | 22.1% | 0 |
-
-Small samples: this was a lead, not a solved fight. Short practice checks (two 60 s fights) turned out not to
-predict real-fight results, so policies are compared in real fights only.
-
-**December 19–23 follow-up: the agent's own reflexes.** `v27_final` was fine-tuned to deflect
-Genichiro's perilous thrust (attack 3025) at the right moment. An attack lab then measured, from
-hundreds of practice trials, which fixed response (deflect, guard, jump or dodge, at what delay) avoids
-each of his attacks. Those measured responses are played as **reflexes**: when a listed attack starts
-within 6 m, a 5 ms thread takes the controller, plays the response, and hands control back when the
-attack ends. Results with reflexes are always labelled *policy + reflexes*.
-
-| `v27_final`, real fights, Dec 22 | Fights | Mean boss HP damage | Mean fight length | First deathblows |
-|---|---:|---:|---:|---:|
-| Policy alone | 39 | 29.7% | 32 s | 2 (5%) |
-| Policy + reflexes | 71 | 45.3% | 60 s | **16 (23%)**, all video-verified |
-
-The difference is unlikely to be chance (one-sided Fisher exact p = 0.014). Fine-tuning *with*
-reflexes did not help: v30 won 5 practice fights but landed 0 deathblows in 5 real ones, the fourth
-fine-tune in a row that improved in practice and got worse in real fights.
-
-**The second life is the wall.** In 18 second lives the Wolf started with a median 148 / 320 HP,
-survived a median 14 s, and took at most 35% of Genichiro's second health bar. Most deaths came from
-his grab (4100), his rage combo (41500) and attack 3067. On Dec 23 a second lab started 70% of its
-episodes in the real second life (156 trials): holding guard avoids 3030 (hit 0 / 6, against 8 / 9 with
-no input) and the rage combo (1 / 9, against 4 / 10), and both were added to the reflexes. Nothing tried
-that day avoided the grab. In real fights (Dec 24) the 3030 reflex backfired (3030 hit through the held
-guard in 6 of 6 fights) and was removed; the rage-combo reflex was kept.
-
-**Why the policy stopped fighting in the second life.** On Dec 24 (123 real fights, 28 video-verified
-first deathblows) the policy chose attack on 36% of its steps in the first life but only 5-8% in the
-second. Its observation includes a life feature that reads "second life"; in training it only saw that
-value in practice second lives, where Genichiro still uses his first-life moves. Keeping the feature at
-"first life" during the real second life (*policy + reflexes + life mask*):
-
-| Second lives, Dec 24 | Count | Attack share | Mean boss damage | Max |
-|---|---:|---:|---:|---:|
-| Life feature normal | 18 | 5-8% | 3% | 10% |
-| Life feature masked | 10 | 17% | **12%** | **35%** |
-
-(one-sided Mann-Whitney p = 0.027 for damage). The Wolf now fights back in the second life.
-
-**The win (Dec 25).** A morning lab from real second-life starts found that a jump at 0.40 s avoids
-3067, 3020, 3062, 3016 and the grab 4100 (hit 0 / 19 against 13 / 22 with no input). These were added
-as reflexes. In 212 masked real fights the second lives that took 45% or more of Genichiro's HP all
-used the new table, and one of them broke his second posture bar: the agent took the final deathblow
-(`fights_10#5`, above). The final deathblow leaves him at 1 HP, not 0, so the evaluator now flags such
-attempts as `possible_full_win` for video review.
-
-Every experiment, including those that failed, is in the [training log](docs/training_sessions/README.md).
 
 ### Learning progression
 
@@ -277,8 +198,9 @@ python scripts/evaluate.py --run my_run --target yamauchi --episodes 30        #
 python scripts/defeat_boss.py --run my_run --target yamauchi                   # real fight + video (permanent kill!)
 ```
 
-The tutorial Genichiro tools require a verified local pre-fight save and a trained model checkpoint;
-personal saves and model weights are excluded from this repository. With those configured locally:
+The tutorial Genichiro tools need your own save at the opening Genichiro fight (saves are personal and
+not included) and a policy. The winning policy, `v27_final.zip`, is attached to the
+[v1.0 release](../../releases); put it at `runs/genichiro_20261219/v27_final.zip`. Then:
 
 ```bash
 python scripts/evaluate_tutorial_fight.py --attempts 3 --fight-seconds 180
@@ -325,6 +247,7 @@ sekirogym/
   utils/discord.py    progress notifications (charts, GIFs) to a webhook
 scripts/              training, evaluation, real-fight + video, attack lab (probe_perilous.py),
                       session watchdog, arena-start finder, readouts, recorders
+scripts/archive/      tools from abandoned November experiments, kept for the training log
 docs/                 memory map, input setup, pinned game version
 docs/training_sessions/  experiment log: plans and verdicts for every Genichiro session
 tests/                offline tests (no game needed): rewards, gates, controller, evaluation

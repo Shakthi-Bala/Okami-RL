@@ -1,10 +1,11 @@
 # Windows only. Also install the ViGEmBus driver (see docs/input.md) and ffmpeg (for GIFs).
-numpy
-gymnasium>=1.0
-stable-baselines3>=2.3
-torch
-vgamepad
-dxcam
-opencv-python
-pillow
-matplotlib
+# Versions used for the December 2026 results (Python 3.13).
+numpy==2.2.4
+gymnasium==1.4.0
+stable-baselines3==2.9.0
+torch==2.11.0  # any CUDA or CPU build of this version
+vgamepad==0.1.0
+dxcam==0.3.0
+opencv-python==4.11.0.86
+pillow==11.1.0
+matplotlib==3.10.1
