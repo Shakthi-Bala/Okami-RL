@@ -1,6 +1,6 @@
 # Genichiro: continue the demonstrated baseline until noon Eastern
 
-Authorized cutoff: October 26, 2026, 12:00 PM America/New_York (16:00 UTC, epoch 1793030400). Training ends at 11:20 AM; forty minutes are reserved for recorded real fights and verified save restoration.
+Cutoff: October 26, 2026, 12:00 PM America/New_York (16:00 UTC, epoch 1793030400). Training ends at 11:20 AM; forty minutes are reserved for recorded real fights and verified save restoration.
 
 Run: `runs/ppo_genichiro_baseline_v9`. Supervisor session: `20261026_081604`. The source is the preserved October 24 policy with one visually verified first deathblow in three real attempts and no complete two-life victories. Its 54,899-step checkpoint SHA-256 is `361fc1dabb470efa44f65a2b4937a20baf43a23b2dfeb4ad158465c6c6eaec29`. Today's `initial_policy.zip` is an exact copy. The first learner log confirms loading 54,899 source steps; today's collection counter starts separately.
 

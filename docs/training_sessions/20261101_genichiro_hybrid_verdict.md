@@ -1,6 +1,6 @@
 # Guard-assisted Genichiro trial: baseline-level damage, no life success
 
-Run `ppo_genichiro_hybrid_v15` ended at approximately **4:14 PM Eastern**, before the 4:30 PM authorization limit. Training ended by 4 PM. Fresh process inventory found no Python/game controllers, and the live save SHA-256 matches the immutable pre-fight backup: `d6f2a39fa81972d1350551fbc7b23a8017d438b513fd5301171616086a6b3cce`. No new training was started for this review.
+Run `ppo_genichiro_hybrid_v15` ended at approximately **4:14 PM Eastern**, before the 4:30 PM limit. Training ended by 4 PM. Fresh process inventory found no Python/game controllers, and the live save SHA-256 matches the immutable pre-fight backup: `d6f2a39fa81972d1350551fbc7b23a8017d438b513fd5301171616086a6b3cce`. No new training was started for this review.
 
 ## Combat outcome
 

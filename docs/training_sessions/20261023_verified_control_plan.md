@@ -1,7 +1,7 @@
 # October 23 verified-control session
 
 The current clock was checked against UTC: 08:31 UTC is 04:31 Eastern, giving
-approximately six and a half hours until the user's 11:00 Eastern cutoff today.
+approximately six and a half hours until the 11:00 Eastern cutoff today.
 The earlier host reading of 08:19 Eastern is inconsistent with this current
 verified clock and must not be used for the session deadline. The fixed deadline
 is 2026-10-23 15:00 UTC, epoch 1792767600.

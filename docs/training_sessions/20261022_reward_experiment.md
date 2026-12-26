@@ -1,6 +1,6 @@
 # October 22: Genichiro reward and policy checks
 
-The user authorized training until 08:00 America/New_York on October 22, 2026,
+Training window: until 08:00 America/New_York on October 22, 2026,
 with local commits and Discord updates. Earlier runs and immutable saves remain
 preserved. Training focuses on one simulated posture-break life before attempting
 both actual lives in the final recorded evaluation.

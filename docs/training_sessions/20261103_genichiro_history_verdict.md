@@ -1,6 +1,6 @@
 # Six-frame Genichiro experiment: no reliable combat improvement
 
-The session started at **5:54 AM Eastern on November 3** and ended at **7:59 AM**, approximately six hours before the authorized 2 PM limit. Training stopped after the second rejection threshold, not because its time budget expired. The supervisor's final `budget_complete` label is misleading in this case: `training_stopped_reason` records the early-stop cause.
+The session started at **5:54 AM Eastern on November 3** and ended at **7:59 AM**, approximately six hours before the 2 PM limit. Training stopped after the second rejection threshold, not because its time budget expired. The supervisor's final `budget_complete` label is misleading in this case: `training_stopped_reason` records the early-stop cause.
 
 ## What happened
 
@@ -35,6 +35,6 @@ Two training MP4/GIF notification pairs were delivered. The first MP4 was indepe
 
 The experiment shows that adding half a second of history alone did not solve this configuration. Previously recorded control probes identified grabs/clinch sequences at action 4100 and a perilous warning around several held-guard damage events. The broad 3000-series attack flag and 23-ID vocabulary still omit a dedicated 4100 representation. The 35% player-HP practice cutoff and simulated life refills also remain different from actual low-HP, two-deathblow combat. These are concrete remaining limitations, not proof of a single cause. Move-specific response validation, appropriate threat inputs and a faithful deathblow task remain necessary work before another unchanged long PPO run is justified.
 
-The status review at approximately **2:10 PM Eastern** found no Python/Sekiro controllers. The live save SHA-256 independently matched the immutable pre-fight backup, `d6f2a39fa81972d1350551fbc7b23a8017d438b513fd5301171616086a6b3cce`. Automatic result commits were pushed successfully. No training was restarted after the authorization cutoff.
+The status review at approximately **2:10 PM Eastern** found no Python/Sekiro controllers. The live save SHA-256 independently matched the immutable pre-fight backup, `d6f2a39fa81972d1350551fbc7b23a8017d438b513fd5301171616086a6b3cce`. Automatic result commits were pushed successfully. No training was restarted after the cutoff.
 
 Evidence: run `supervisor.json`, `optimization.jsonl`, `episodes_detail.jsonl`, the four `engagement_checks/*/decision.json` files, and `full_evaluation/20261103_105443/evaluation.json`. This verdict audits telemetry, logs and recording metadata; it claims no new visually verified deathblow.

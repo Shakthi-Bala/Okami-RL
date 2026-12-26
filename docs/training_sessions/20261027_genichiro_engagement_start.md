@@ -1,6 +1,6 @@
 # Genichiro: detect disengagement and adapt between short blocks
 
-The user updated the training authorization to seven hours from the updated instruction. The current UTC clock was verified after a four-hour wall-clock change. The recorded hard cutoff is **October 27, 2026, 12:52:30 PM Eastern**, epoch `1793119950`; this supersedes the earlier 1 PM instruction. An elapsed-time stop additionally prevents a backward clock change from extending the supervisor's authorized duration.
+The training window was extended to seven hours. The current UTC clock was verified after a four-hour wall-clock change. The recorded hard cutoff is **October 27, 2026, 12:52:30 PM Eastern**, epoch `1793119950`; this replaces the earlier 1 PM cutoff. An elapsed-time stop additionally prevents a backward clock change from extending the supervisor's planned duration.
 
 Run: `runs/ppo_genichiro_engagement_v10`. Explicit source: the preserved October 24 first-deathblow checkpoint, 54,899 source steps, SHA-256 `361fc1dabb470efa44f65a2b4937a20baf43a23b2dfeb4ad158465c6c6eaec29`. Today's `initial_policy.zip` matches exactly and has a separate dated archive. The October 26 zero-attack candidate is preserved but is not the source.
 
@@ -21,8 +21,8 @@ The original preflight verified movement/menu interaction and attack damage but 
 
 Supervisor PID at launch: 19632; verify current processes rather than trusting this snapshot. Actual progress is in `supervisor.json`, `episodes.csv`, `optimization.jsonl` and `engagement_checks/`. Training ends by 12:12:30 PM Eastern to reserve forty minutes for alternating parent/candidate real-fight evaluation and final restoration. The supervisor may finish earlier if repeated checks fail.
 
-Computer Use was attempted for the initial focus blocker, but the native helper was unavailable; the user brought the game forward. Existing game-specific memory/controller tools handle practice and restoration.
+The game window was brought to the foreground by hand for the first start. Existing game-specific memory/controller tools handle practice and restoration.
 
-Media capture remains optional and unreliable across display changes. Deterministic health checks skip rolling media encoding to avoid that delay. Local result commits, dated checkpoint archives and authorized Discord status updates remain enabled; there is no Git push. No live combat improvement is claimed at this startup snapshot.
+Media capture remains optional and unreliable across display changes. Deterministic health checks skip rolling media encoding to avoid that delay. Local result commits, dated checkpoint archives and Discord status updates remain enabled; there is no Git push. No live combat improvement is claimed at this startup snapshot.
 
 Live confirmation around 06:17 AM Eastern: session `20261027_101405`, first completed PPO update and checkpoint saved at **256 new steps**, with optimizer update count 3970 and measured approximate KL 0.00305. A separate dated copy of that candidate was hash-verified. The first practice episode was a loss; no first-life success is claimed. A later post-probe lock recovery still required a reload, so the new bounded retry has not eliminated that overhead. Supervisor and learner continue under the fixed cutoff and the first deterministic check is due after a worker block and sufficient new steps.

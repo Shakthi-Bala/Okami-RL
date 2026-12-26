@@ -1,6 +1,6 @@
 # Genichiro: recorded defensive diagnostics and an explicitly assisted hybrid
 
-Afternoon authorization: November 1 until **4:30 PM Eastern** (21:30 UTC, epoch **1793568600**). Approximately 100 minutes were available at the request. This window prioritizes a recorded defensive experiment, a bounded PPO block, and final real evaluation/restoration; it does not establish a trained visual perception model or complete the longer research plan.
+Afternoon window: November 1 until **4:30 PM Eastern** (21:30 UTC, epoch **1793568600**). Approximately 100 minutes were available at the request. This window prioritizes a recorded defensive experiment, a bounded PPO block, and final real evaluation/restoration; it does not establish a trained visual perception model or complete the longer research plan.
 
 The original October 24 source policy remains unchanged at SHA-256 `361fc1dabb470efa44f65a2b4937a20baf43a23b2dfeb4ad158465c6c6eaec29`. Separate hybrid seeds retain its learned weights and mark scripted assistance in checkpoint metadata. A hybrid result must never be presented as a pure learned-policy win.
 

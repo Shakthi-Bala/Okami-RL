@@ -1,6 +1,6 @@
 # One-hour Genichiro training extension
 
-The user authorized another training hour at approximately 1 PM Eastern on October 27, 2026. The earlier seven-hour session had already completed evaluation, closed the game, and restored the save. The extension is a separate run, `runs/ppo_genichiro_engagement_extension_v11`, with a hard cutoff of **2 PM Eastern**, epoch `1793124000`.
+One more training hour was added at approximately 1 PM Eastern on October 27, 2026. The earlier seven-hour session had already completed evaluation, closed the game, and restored the save. The extension is a separate run, `runs/ppo_genichiro_engagement_extension_v11`, with a hard cutoff of **2 PM Eastern**, epoch `1793124000`.
 
 Continue the exact final v10 checkpoint: SHA-256 `a9a0a98d27ae3b2992dbf70667a0e8aa8c2c4aea56035e8979a8e6f27c78eeac`, 40,489 source steps and optimizer update count 5390. The copied `initial_policy.zip` and a dated parent archive were hash-verified. The extension's collection counter is separate; the learned weights and optimizer are loaded. Original parent, candidates, and the v10 simulated-life milestone remain unchanged.
 
@@ -10,4 +10,4 @@ Reuse today's passed, hashed control validation with five and two measured guard
 
 The preceding session recorded one simulated first-life practice break, but its final candidate recorded no first-life transitions in two real evaluation attempts. The milestone is not a verified real victory. Four real evaluation fights just completed, so this extension allocates its remaining window to training and deterministic practice checks rather than repeating that full evaluation. No new combat improvement is claimed at startup.
 
-Automatic checkpoint archives, final save restoration, local result commits and authorized Discord updates remain enabled. No source behavior changed for this extension, and there is no Git push.
+Automatic checkpoint archives, final save restoration, local result commits and Discord updates remain enabled. No source behavior changed for this extension, and there is no Git push.

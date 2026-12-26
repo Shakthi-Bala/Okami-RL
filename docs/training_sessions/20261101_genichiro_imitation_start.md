@@ -1,6 +1,6 @@
 # Genichiro: successful-trajectory imitation followed by PPO
 
-Authorized window: November 1, 2026, until **11:00 AM America/New_York**. Daylight saving time has ended: the cutoff is **16:00 UTC**, epoch **1793548800**. Training must end by 10:20 AM Eastern, leaving forty minutes for recorded real comparison and save restoration. No victory or improvement is asserted at startup.
+Window: November 1, 2026, until **11:00 AM America/New_York**. Daylight saving time has ended: the cutoff is **16:00 UTC**, epoch **1793548800**. Training must end by 10:20 AM Eastern, leaving forty minutes for recorded real comparison and save restoration. No victory or improvement is asserted at startup.
 
 October 31's plateau detector stopped training after 24,688 saved steps, 117 completed CSV episodes and no practice wins. Two rejections reduced the learning rate and restored the original policy. The final comparison consequently used two copies of the original policy weights, distinguished only by checkpoint metadata. All four real attempts stayed in phase one. Stopping the plateau was useful operationally, but it did not produce a better fighter.
 
@@ -18,7 +18,7 @@ A bounded frozen parent/candidate practice pilot runs before selecting the conti
 
 The supervisor now preserves a materially improved practice candidate for final evaluation before later rollback can erase it. If there was no such candidate, the last tested candidate archive remains available. Final comparison can explicitly use the original October 24 policy, rather than comparing two renamed parent copies. These choices and policy hashes must be read from actual final reports.
 
-The immutable pre-fight save, normal max HP and read-only real evaluation remain mandatory. Practice refills and simulated life breaks remain clearly distinguished from real deathblows. Per-reset menu, movement and lock-on checks still apply; repeated setup/check failures and repeated plateaus stop further training. Discord media is optional; verify actual delivery and audio. Report commits and pushes remain enabled under the user's session instructions. Local secrets, saves, weights and INFO.md remain ignored.
+The immutable pre-fight save, normal max HP and read-only real evaluation remain mandatory. Practice refills and simulated life breaks remain clearly distinguished from real deathblows. Per-reset menu, movement and lock-on checks still apply; repeated setup/check failures and repeated plateaus stop further training. Discord media is optional; verify actual delivery and audio. Report commits and pushes remain enabled for this session. Local secrets, saves, weights and INFO.md remain ignored.
 
 Offline validation: 78 tests passed, including pre-action observation reconstruction, phase-two exclusion, actor learning without critic changes, restoration of PPO learning rate, and rehearsal ordering before the next rollout and any recovery reset. Actual pilot results and the selected run configuration will be appended once known.
 
