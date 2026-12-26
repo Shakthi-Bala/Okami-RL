@@ -1,6 +1,6 @@
 # SekiroGym
 
-[![tests](https://github.com/Shakthi-Bala/Okami-RL/actions/workflows/tests.yml/badge.svg)](https://github.com/Shakthi-Bala/Okami-RL/actions/workflows/tests.yml)
+[![tests](https://github.com/Shakthi-Bala/SekiroGym/actions/workflows/tests.yml/badge.svg)](https://github.com/Shakthi-Bala/SekiroGym/actions/workflows/tests.yml)
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
 
 **Reinforcement learning for *Sekiro: Shadows Die Twice*: a PPO agent that beat a two-life mini-boss and
