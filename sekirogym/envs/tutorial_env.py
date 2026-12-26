@@ -24,8 +24,29 @@ from sekirogym.capture.menu_monitor import MenuMonitor
 ROOT=Path(__file__).resolve().parents[2]
 BOSS_HANDLE=0x1000C032
 CALIBRATION=ROOT/'runs/genichiro_setup/arena.json'
-CHECKPOINT=ROOT/'saves/20261019_125351Z_genichiro_tutorial_pre_fight/S0000.sl2'
-CHECKPOINT_HASH='d6f2a39fa81972d1350551fbc7b23a8017d438b513fd5301171616086a6b3cce'
+CHECKPOINT_CONFIG=ROOT/'saves/checkpoint.json'
+_ORIGINAL_CHECKPOINT=(ROOT/'saves/20261019_125351Z_genichiro_tutorial_pre_fight/S0000.sl2',
+                      'd6f2a39fa81972d1350551fbc7b23a8017d438b513fd5301171616086a6b3cce')
+
+
+def checkpoint_settings(environ=os.environ,config=CHECKPOINT_CONFIG,root=ROOT):
+    """The pre-fight save to restore and its sha256.
+
+    Order: SEKIRO_CHECKPOINT + SEKIRO_CHECKPOINT_SHA256, then saves/checkpoint.json (written by
+    scripts/pin_checkpoint.py), then the save used for the original results."""
+    path=environ.get('SEKIRO_CHECKPOINT')
+    if path:
+        digest=environ.get('SEKIRO_CHECKPOINT_SHA256')
+        if not digest:raise RuntimeError('SEKIRO_CHECKPOINT needs SEKIRO_CHECKPOINT_SHA256 (or use scripts/pin_checkpoint.py)')
+        return Path(path),digest.lower()
+    if Path(config).exists():
+        data=json.loads(Path(config).read_text())
+        saved=Path(data['path'])
+        return (saved if saved.is_absolute() else Path(root)/saved),data['sha256'].lower()
+    return _ORIGINAL_CHECKPOINT
+
+
+CHECKPOINT,CHECKPOINT_HASH=checkpoint_settings()
 def _default_game_exe():
     if os.environ.get('SEKIRO_EXE'):return Path(os.environ['SEKIRO_EXE'])
     try:
