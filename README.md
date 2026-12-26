@@ -200,7 +200,12 @@ python scripts/defeat_boss.py --run my_run --target yamauchi                   #
 
 The tutorial Genichiro tools need your own save at the opening Genichiro fight (saves are personal and
 not included) and a policy. The winning policy, `v27_final.zip`, is attached to the
-[v1.0 release](../../releases); put it at `runs/genichiro_20261219/v27_final.zip`. Then:
+[v1.0 release](../../releases); put it at `runs/genichiro_20261219/v27_final.zip`.
+
+To pin your save: stand in the Ashina Reservoir field before the Genichiro fight, quit to the title
+screen, close the game, and run `python scripts/pin_checkpoint.py`. It copies the save into `saves/`
+and records its sha256 in `saves/checkpoint.json`; every restore between fights is checked against
+that hash. (Alternatively, set `SEKIRO_CHECKPOINT` and `SEKIRO_CHECKPOINT_SHA256`.) Then:
 
 ```bash
 python scripts/evaluate_tutorial_fight.py --attempts 3 --fight-seconds 180
