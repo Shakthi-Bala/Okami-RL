@@ -39,4 +39,4 @@ The first training media request stalled after a display transition. There are n
 
 ## Consequence
 
-Keep the demonstrated parent and this candidate separate. Do not promote the candidate based on survival duration or simply because it is newer. Before another long run, a shorter deterministic engagement check should catch the observed zero-attack behavior; reward changes must then be evaluated against boss damage, first-life success, and engagement rather than survival alone. No further fights were started during this review after the authorized noon cutoff.
+Keep the demonstrated parent and this candidate separate. Do not promote the candidate based on survival duration or simply because it is newer. Before another long run, a shorter deterministic engagement check should catch the observed zero-attack behavior; reward changes must then be evaluated against boss damage, first-life success, and engagement rather than survival alone. No further fights were started during this review after the noon cutoff.

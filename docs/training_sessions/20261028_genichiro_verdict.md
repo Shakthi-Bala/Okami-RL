@@ -1,6 +1,6 @@
 # Genichiro: better pressure in one fight, no first-life breakthrough
 
-Reviewed October 28, 2026 after the authorized session ended. The supervisor reports `budget_complete` and a restored pre-fight save. No further training was started during this review.
+Reviewed October 28, 2026 after the session ended. The supervisor reports `budget_complete` and a restored pre-fight save. No further training was started during this review.
 
 The run saved **46,633 new steps**, with **177 completed PPO update records** and **212 completed practice episodes, all losses**. There were no simulated first-life breaks. The parent checkpoint remains unchanged and separate from the final candidate; dated archives exist for both and for tested candidates. Parent SHA-256: `2d6b277f00cbba95c6d061a53c0ad4eac2a14a5e92dc957428a05bcb7f0e8d61`. Candidate: `2c837d54346a3c426a023bb4eb1a9635bba4b6a0d5a353e2962dd5f6f001d073`.
 
@@ -19,7 +19,7 @@ The first candidate fight was visibly worth reviewing: telemetry reached boss HP
 
 First fifty versus last fifty episodes: mean boss HP damage **10.21% to 11.11%**, player HP loss **80.79% to 80.91%**, episode steps **188.9 to 223.5**, and return **-8.01 to -8.68**. Neither window had a success. Longer episodes and a small damage increase did not establish better defense or first-life consistency.
 
-All twelve frozen engagement checks passed. The checks established engagement and some boss progress; they did **not** require an improving trend or repeated life success. Consequently, the rollback mechanism never triggered while training remained on this losing plateau. Preserving the milestone and checking for sixty seconds addressed earlier weaknesses, but the acceptance criterion still fell short of measuring the user's objective. Another long run should not be justified solely by passing this engagement check.
+All twelve frozen engagement checks passed. The checks established engagement and some boss progress; they did **not** require an improving trend or repeated life success. Consequently, the rollback mechanism never triggered while training remained on this losing plateau. Preserving the milestone and checking for sixty seconds addressed earlier weaknesses, but the acceptance criterion still fell short of measuring the real objective. Another long run should not be justified solely by passing this engagement check.
 
 Recovery overhead remained: 81 combat setups, 19 completed-episode pause recoveries and 16 rollout pause recoveries. Actor separation ran after 212 completed episodes but did not eliminate menu/reload costs. The nominal 10 Hz step count represents approximately 1.30 hours of policy interaction within roughly 6.55 hours allocated to training; remaining time included preparation, resets, frozen checks and optimization.
 

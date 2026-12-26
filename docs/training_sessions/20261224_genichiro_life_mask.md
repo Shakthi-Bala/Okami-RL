@@ -34,8 +34,8 @@ back; it does not yet make it survive long enough to break a second posture bar 
 ## What went wrong
 - **Disk full at 08:13.** 2,464 automatic pre-restore save backups (25 GB) and fight videos (~250 MB each,
   90 GB in `runs/`) filled the drive. Every batch after that failed, the last save restore failed, and
-  my progress monitor had expired without being re-armed, so nothing ran from 08:13 to 10:37. With the
-  user's go-ahead: old backups deleted (newest 20 kept), 366 videos of fights without a deathblow
+  the progress monitor had expired without being re-armed, so nothing ran from 08:13 to 10:37. After that:
+  old backups deleted (newest 20 kept), 366 videos of fights without a deathblow
   deleted (telemetry kept). Fixes: `restore_checkpoint` keeps only the newest 20 backups;
   `--prune-videos` deletes a fight's video when its telemetry shows no deathblow; the batch runner stops
   below 10 GB free, kills stalled batches, and backs off on repeated failures.

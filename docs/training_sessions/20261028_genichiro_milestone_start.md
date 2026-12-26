@@ -1,6 +1,6 @@
 # Genichiro: preserve the practice milestone and measure longer attempts
 
-Authorized cutoff: **October 28, 2026, 9:30 AM America/New_York**, epoch `1793194200`. Training ends at 8:50 AM to reserve forty minutes for alternating recorded parent/candidate real fights and verified save restoration. The elapsed-time stop also retains a cleanup reserve. Run: `runs/ppo_genichiro_milestone_v12`, supervisor session `20261028_061712`.
+Cutoff: **October 28, 2026, 9:30 AM America/New_York**, epoch `1793194200`. Training ends at 8:50 AM to reserve forty minutes for alternating recorded parent/candidate real fights and verified save restoration. The elapsed-time stop also retains a cleanup reserve. Run: `runs/ppo_genichiro_milestone_v12`, supervisor session `20261028_061712`.
 
 ## Parent selection and initial evidence
 
@@ -30,4 +30,4 @@ Live PPO update and checkpoint confirmed at **256 new steps**, optimizer update 
 
 Episode 3 MP4 and GIF were delivered to Discord. The MP4 was probed as H264 1280x720 at 24 fps with AAC stereo at 48 kHz. Training footage can contain preparation/reset boundaries; it is not a recorded full victory. Final real-fight recordings remain separate. Subsequent capture reliability still requires checking.
 
-Supervisor PID at launch 42408 and initial learner PID 21924 are historical identifiers; verify current processes before any controller action. Automatic dated archives, descriptive local Git commits and authorized Discord updates remain enabled. No Git push. Consult `supervisor.json`, `optimization.jsonl`, `episodes_detail.jsonl` and `engagement_checks/` for actual progress.
+Supervisor PID at launch 42408 and initial learner PID 21924 are historical identifiers; verify current processes before any controller action. Automatic dated archives, descriptive local Git commits and Discord updates remain enabled. No Git push. Consult `supervisor.json`, `optimization.jsonl`, `episodes_detail.jsonl` and `engagement_checks/` for actual progress.
